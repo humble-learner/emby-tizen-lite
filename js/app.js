@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.2.0
+/* Emby Tizen Lite 0.3.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,10 +8,10 @@
 (function () {
 'use strict';
 
-var VERSION = '0.2.0';
-var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma'];
-var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text'];
-var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle'];
+var VERSION = '0.3.0';
+var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
+var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
+var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
 
 var state = {
   view: 'login',
@@ -152,15 +152,36 @@ function deviceProfile() {
     MusicStreamingTranscodingBitrate: 320000,
     DirectPlayProfiles: [
       {
-        // MKV itself is supported by AVPlay. The codec lists are the gate:
-        // no dts/dca/truehd/mlp here, so those files cannot direct-play
-        // into a black screen; Emby must remux/transcode the audio.
-        Container: 'mkv,mp4,m4v,mov,ts,m2ts,mts,avi,webm,mpg,mpeg',
+        // Modern containers. MKV itself is supported by AVPlay; the codec
+        // lists are the gate: no dts/dca/truehd/mlp here, so those files
+        // cannot direct-play into a black screen; Emby must remux/transcode
+        // only the incompatible part. HEVC is declared only where Samsung
+        // documents it (MKV/MP4/TS family); HEVC in other containers is
+        // remuxed by the server instead of failing on the TV.
+        Container: 'mkv,mp4,m4v,mov,ts,m2ts,mts,tp,trp',
         Type: 'Video',
-        VideoCodec: 'h264,hevc,h265,vp9,av1,mpeg4,vc1,mpeg2video',
+        VideoCodec: 'h264,hevc,h265,av1,mpeg4,vc1,mpeg2video,mpeg1video,mjpeg',
         AudioCodec: COMPATIBLE_AUDIO.join(',')
       },
-      { Container: 'mp3,aac,flac,opus,ogg,wav,m4a', Type: 'Audio', AudioCodec: 'mp3,aac,flac,opus,vorbis,alac' }
+      {
+        // Legacy containers/codecs Samsung TVs document (AVI/DivX, WMV/ASF,
+        // FLV, VOB/VRO, 3GP, RMVB...). Newer models dropped some of these
+        // (WMV/VC-1/WMA from 2025, RMVB from 2026); if AVPlay rejects one,
+        // playback automatically retries once as forced HLS transcode, so
+        // every format still plays, direct where possible.
+        Container: 'avi,divx,mpg,mpeg,vob,vro,flv,f4v,asf,wmv,3gp,3g2,svi,rmvb,rm',
+        Type: 'Video',
+        VideoCodec: 'h264,mpeg4,mpeg2video,mpeg1video,vc1,wmv3,wmv2,wmv1,mjpeg,h263,flv1,vp6,msmpeg4v3,msmpeg4v2,msmpeg4v1,rv40,rv30,rv20',
+        AudioCodec: COMPATIBLE_AUDIO.join(',')
+      },
+      {
+        Container: 'webm,ogv',
+        Type: 'Video',
+        VideoCodec: 'vp8,vp9,av1',
+        AudioCodec: 'opus,vorbis'
+      },
+      { Container: 'mp3,aac,flac,opus,ogg,oga,wav,m4a,m4b,wma', Type: 'Audio',
+        AudioCodec: 'mp3,aac,flac,opus,vorbis,alac,wma,wmav2,wmav1,mp2,pcm_s16le,pcm_s24le' }
     ],
     TranscodingProfiles: [
       {
@@ -172,6 +193,16 @@ function deviceProfile() {
       {
         Container: 'mp4', Type: 'Video', Protocol: 'http', Context: 'Streaming',
         VideoCodec: 'h264', AudioCodec: 'aac,ac3', MaxAudioChannels: '6'
+      },
+      {
+        // Unsupported music formats (APE, DSF/DFF, AIFF, DTS audio files...)
+        // transcode to AAC instead of failing.
+        Container: 'ts', Type: 'Audio', Protocol: 'hls', Context: 'Streaming',
+        AudioCodec: 'aac', MaxAudioChannels: '2'
+      },
+      {
+        Container: 'mp3', Type: 'Audio', Protocol: 'http', Context: 'Streaming',
+        AudioCodec: 'mp3', MaxAudioChannels: '2'
       }
     ],
     CodecProfiles: [
@@ -192,6 +223,22 @@ function deviceProfile() {
         ]
       },
       {
+        Type: 'Video', Codec: 'av1,vp9',
+        Conditions: [
+          { Condition: 'LessThanEqual', Property: 'Width', Value: '4096', IsRequired: false },
+          { Condition: 'LessThanEqual', Property: 'Height', Value: '2160', IsRequired: false }
+        ]
+      },
+      {
+        // Legacy codecs are only documented up to Full HD on Samsung TVs;
+        // anything larger goes through server transcoding.
+        Type: 'Video', Codec: 'mpeg4,mpeg2video,mpeg1video,vc1,wmv3,wmv2,wmv1,mjpeg,h263,flv1,vp6,rv40,rv30',
+        Conditions: [
+          { Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false },
+          { Condition: 'LessThanEqual', Property: 'Height', Value: '1080', IsRequired: false }
+        ]
+      },
+      {
         Type: 'Audio',
         Conditions: [
           { Condition: 'LessThanEqual', Property: 'AudioChannels', Value: '6', IsRequired: false }
@@ -200,15 +247,27 @@ function deviceProfile() {
     ],
     SubtitleProfiles: [
       { Format: 'vtt', Method: 'External' },
+      { Format: 'webvtt', Method: 'External' },
       { Format: 'srt', Method: 'External' },
+      { Format: 'subrip', Method: 'External' },
       { Format: 'ass', Method: 'External' },
       { Format: 'ssa', Method: 'External' },
+      { Format: 'mov_text', Method: 'External' },
+      { Format: 'ttxt', Method: 'External' },
+      { Format: 'smi', Method: 'External' },
+      { Format: 'sami', Method: 'External' },
+      { Format: 'sub', Method: 'External' },
+      { Format: 'microdvd', Method: 'External' },
+      { Format: 'text', Method: 'External' },
       // Image subtitles cannot be rendered as text; burn-in is the only
       // reliable route, and selecting one therefore forces transcoding.
       { Format: 'pgssub', Method: 'Encode' },
       { Format: 'pgs', Method: 'Encode' },
+      { Format: 'hdmv_pgs_subtitle', Method: 'Encode' },
       { Format: 'dvdsub', Method: 'Encode' },
-      { Format: 'vobsub', Method: 'Encode' }
+      { Format: 'vobsub', Method: 'Encode' },
+      { Format: 'dvb_subtitle', Method: 'Encode' },
+      { Format: 'xsub', Method: 'Encode' }
     ]
   };
 }
@@ -1093,7 +1152,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
         url = withApiKey(joinUrl('/Audio/' + item.Id + '/universal?UserId=' + state.userId +
           '&DeviceId=' + encodeURIComponent(state.deviceId) +
           '&MaxStreamingBitrate=' + state.settings.maxBitrate +
-          '&Container=mp3,aac,m4a,flac,opus,ogg,wav&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac' +
+          '&Container=mp3,aac,m4a,m4b,flac,opus,ogg,oga,wav,wma&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac' +
           '&PlaySessionId=' + encodeURIComponent(playSessionId)));
         method = 'DirectStream';
       } else url = withApiKey(joinUrl('/Videos/' + item.Id + '/stream' + ext +

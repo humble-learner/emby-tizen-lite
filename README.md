@@ -15,7 +15,24 @@ MKV 只是容器。能否播放取决于里面的视频、音频和字幕编码�
 不声明 DTS/TrueHD），让 Emby 自动 remux/转码不兼容部分；自动优先可解码音轨和
 中文文本字幕；直连被拒时自动强制 HLS 转码重试一次；信息键查看播放诊断。
 
-## 已复刻的原客户端能力（0.2.0）
+## 支持的格式（0.3.0）
+
+原则：电视能硬解的直连播放，电视不能的由 Emby 服务器 remux/转码，
+所以下面没列到的格式也能播（走转码），只是多吃服务器性能。
+
+| 类别 | 直连播放（电视硬解） | 服务器转码 |
+|---|---|---|
+| 容器 | MKV、MP4/M4V/MOV、TS/M2TS/MTS/TP/TRP、AVI/DivX、MPG/MPEG、VOB/VRO、FLV/F4V、ASF/WMV、3GP/3G2、SVI、RMVB/RM、WebM/OGV | 其他容器（如 ISO、BDMV 目录结构由服务器处理） |
+| 视频编码 | H.264、HEVC（仅 MKV/MP4/TS 系容器）、AV1、VP8/VP9（WebM）、MPEG-4、MPEG-2/MPEG-1、VC-1、WMV3/2/1、MJPEG、H.263、FLV1、VP6、MS MPEG-4、RV30/RV40 | ProRes、DNxHD、H.264 10bit 高规格、杜比视界等 |
+| 音频编码 | E-AC3、AC3、AAC、MP3/MP2、Opus、Vorbis、FLAC、ALAC、WMA、PCM、ADPCM、Cook | DTS/DTS-HD、TrueHD/Atmos、APE、DSF/DFF 等 |
+| 音乐容器 | MP3、AAC、FLAC、Opus、OGG/OGA、WAV、M4A/M4B、WMA | APE、AIFF、DSF/DFF 等转 AAC |
+| 字幕 | SRT、ASS/SSA、VTT、mov_text、TTXT、SMI/SAMI、SUB、MicroDVD（客户端渲染） | PGS、VobSub、DVB、XSub 图形字幕烧录 |
+
+注意：2025 年后机型三星已移除 WMV/VC-1/WMA 硬解，2026 年后移除 RMVB；
+这类文件直连会被电视拒绝，客户端会自动改用服务器转码重试，不会播不了。
+老编码（MPEG-4/VC-1/WMV/RMVB 等）只声明到 1080p，超过自动转码。
+
+## 已复刻的原客户端能力（0.3.0）
 
 | 能力 | 状态 |
 |---|---|
@@ -50,7 +67,7 @@ MKV 只是容器。能否播放取决于里面的视频、音频和字幕编码�
 ## 安装测试
 
 1. 电视开启开发者模式（与 Zencast 装机方式相同）。
-2. 用 Apps2Samsung 安装 `EmbyTizenLite-0.2.0.wgt`（覆盖 0.1.0 即可）。
+2. 用 Apps2Samsung 安装最新 Release 的 `EmbyTizenLite-<版本>.wgt`（覆盖旧版即可），或把本仓库加为 Apps2Samsung 来源直接更新。
 3. 输入 Emby 服务器地址（例如 `http://192.168.1.10:8096`）、用户名和密码登录。
 4. 先播一个以前播不了的 MKV；若失败，按信息键把诊断发回（不要包含密码/令牌）。
 

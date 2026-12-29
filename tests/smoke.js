@@ -104,8 +104,29 @@ setTimeout(() => {
   assert(els['menu'].innerHTML.includes('直播电视') || requests.length > 0, 'live tv present in full menu');
 
   // MKV negotiation invariants from 0.1.0 still hold.
-  const profile = JSON.stringify(t.deviceProfile()).toLowerCase();
-  assert(profile.includes('mkv') && !profile.includes('truehd'), 'strict MKV profile');
+  const profileObj = t.deviceProfile();
+  const profile = JSON.stringify(profileObj).toLowerCase();
+  assert(profile.includes('mkv') && !profile.includes('truehd') && !profile.includes('dts'), 'strict MKV profile');
+  // 0.3.0: broad format support. Every common container is declared for
+  // direct play where Samsung documents it; anything else transcodes.
+  const containers = profileObj.DirectPlayProfiles.map(x => x.Container).join(',');
+  ['mkv','mp4','mov','ts','m2ts','avi','webm','mpg','vob','flv','asf','wmv','3gp','rmvb','ogv']
+    .forEach(c => assert(containers.split(',').includes(c), 'container declared: ' + c));
+  const videoCodecs = profileObj.DirectPlayProfiles.map(x => x.VideoCodec || '').join(',');
+  ['h264','hevc','av1','vp9','vp8','mpeg4','mpeg2video','vc1','wmv3','rv40','mjpeg','h263','flv1']
+    .forEach(c => assert(videoCodecs.split(',').includes(c), 'video codec declared: ' + c));
+  // HEVC only in MKV/MP4/TS-family profile, not in the legacy profile.
+  const legacy = profileObj.DirectPlayProfiles.find(x => x.Container.includes('avi'));
+  assert(legacy && !legacy.VideoCodec.includes('hevc'), 'hevc not claimed for avi');
+  const webm = profileObj.DirectPlayProfiles.find(x => x.Container.includes('webm'));
+  assert(webm && webm.VideoCodec.includes('vp9') && webm.AudioCodec.includes('opus'), 'webm profile');
+  // Unsupported music formats get an audio transcode path.
+  assert(profileObj.TranscodingProfiles.some(x => x.Type === 'Audio'), 'audio transcode profile');
+  // Text subtitles external, image subtitles burn-in.
+  const subMethods = {};
+  profileObj.SubtitleProfiles.forEach(x => { subMethods[x.Format] = x.Method; });
+  assert(subMethods.srt === 'External' && subMethods.mov_text === 'External', 'text subs external');
+  assert(subMethods.pgssub === 'Encode' && subMethods.dvb_subtitle === 'Encode', 'image subs encode');
 
   // Generic query builder: search + filter + sort.
   const path = t.genericItemsPath({ recursive: true, searchTerm: '测试', includeTypes: 'Movie,Series' });
@@ -124,5 +145,5 @@ setTimeout(() => {
   ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'serverinfo', 'switch']
     .forEach(id => assert(rows.includes(id), 'setting row ' + id));
 
-  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/search/intro/settings verified');
+  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/search/intro/settings verified');
 }, 100);
