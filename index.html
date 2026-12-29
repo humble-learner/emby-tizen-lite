@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080, user-scalable=no">
+<title>Emby Tizen Lite</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+<object id="av-player" type="application/avplayer"></object>
+<video id="html-player" playsinline></video>
+
+<div id="app">
+  <section id="login-view" class="view">
+    <div class="login-card">
+      <h1>Emby <span>Tizen Lite</span></h1>
+      <p class="muted">为三星电视 MKV 播放做的轻量客户端。兼容的直接播，不兼容的音轨/字幕自动让服务器转码。</p>
+      <label>服务器地址<input id="server" type="text" placeholder="http://192.168.1.10:8096" autocomplete="off"></label>
+      <label>用户名<input id="username" type="text" autocomplete="off"></label>
+      <label>密码<input id="password" type="password" autocomplete="off"></label>
+      <button id="login-btn" class="primary">登录</button>
+      <p id="login-status" class="status"></p>
+      <p class="hint">遥控器：方向键移动，确认键选择。密码只用于登录，不保存；只保存服务器地址和登录令牌。</p>
+    </div>
+  </section>
+
+  <section id="browse-view" class="view hidden">
+    <aside id="sidebar">
+      <div class="brand">Emby <span>Lite</span></div>
+      <div id="user-line" class="muted small"></div>
+      <nav id="menu"></nav>
+      <div class="side-foot muted small">返回键：上一级<br>信息键 / I：播放诊断</div>
+    </aside>
+    <main id="content">
+      <header><h2 id="content-title">媒体库</h2><div id="content-status" class="status"></div></header>
+      <div id="toolbar">
+        <input id="search-input" type="text" placeholder="搜索电影、剧集、音乐、人物…" autocomplete="off">
+        <button id="tool-search">搜索</button>
+        <button id="tool-sort">排序：名称</button>
+        <button id="tool-filter">筛选：全部</button>
+        <button id="tool-refresh">刷新</button>
+      </div>
+      <div id="grid"></div>
+    </main>
+  </section>
+
+  <section id="detail-view" class="view hidden">
+    <div id="detail-backdrop"></div>
+    <div id="detail-panel">
+      <img id="detail-poster" alt="">
+      <div id="detail-main">
+        <h2 id="detail-title"></h2>
+        <div id="detail-meta" class="muted"></div>
+        <div id="detail-people" class="people"></div>
+        <p id="detail-overview"></p>
+        <div id="detail-streams" class="streams"></div>
+        <div id="detail-actions"></div>
+        <p id="detail-status" class="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="settings-view" class="view hidden">
+    <div class="settings-card">
+      <h2>设置</h2>
+      <div id="settings-list"></div>
+      <p id="settings-status" class="status"></p>
+      <p class="hint">方向键选择，确认键切换/执行，返回键回到浏览。</p>
+    </div>
+  </section>
+
+  <section id="photo-view" class="view hidden">
+    <img id="photo-img" alt="">
+    <div id="photo-caption"></div>
+  </section>
+
+  <section id="player-view" class="view hidden">
+    <div id="subtitle"></div>
+    <div id="osd">
+      <div id="osd-title"></div>
+      <div id="osd-info" class="muted"></div>
+      <div id="progress-track"><div id="progress-bar"></div></div>
+      <div id="osd-time"></div>
+      <div class="muted small">确认：暂停/继续　←/→：快退/快进 30 秒　↑/↓：音轨/字幕　频道+/-：上/下一项　返回：停止　信息键：诊断</div>
+    </div>
+    <div id="diagnostics" class="hidden"></div>
+    <div id="player-status"></div>
+  </section>
+</div>
+<script src="js/app.js"></script>
+</body>
+</html>
