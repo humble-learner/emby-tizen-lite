@@ -21,7 +21,7 @@ jobs:
           node --check js/app.js
           node tests/smoke.js
       - name: Build .wgt
-        run: ./build.sh
+        run: sh build.sh
       - name: Read version
         id: version
         run: echo "version=$(grep '<widget' config.xml | sed -n 's/.* version="\([0-9.]*\)".*/\1/p')" >> "$GITHUB_OUTPUT"
