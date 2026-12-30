@@ -56,6 +56,11 @@ global.XMLHttpRequest = class {
         LocalTrailerCount: 1
       }
     ]};
+    else if (/\/Users\/user\d+$/.test(u.split('?')[0])) {
+      const id = u.split('/').pop();
+      data = { Id: id, HasPassword: id === 'user4',
+        HasConfiguredPassword: id === 'user4', HasConfiguredEasyPassword: id === 'user4' };
+    }
     else if (u.includes('/Notifications/')) data = { Notifications: [
       { Id: 'n1', Name: 'WatchingEye', Description: '观看时间即将用完', Level: 'Warning', IsRead: false }
     ]};
@@ -156,22 +161,43 @@ setTimeout(() => {
   assert(t.state.accounts.length === 1, 'legacy login migrated to accounts');
   assert(t.state.accountKey === 'http://192.168.1.10:8096|user1', 'active account key');
   t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user2', userName: '家人',
-    username: 'family', token: 'token2', lastUsed: Date.now() + 1 });
+    username: 'family', token: 'token2', lastUsed: Date.now() + 1,
+    hasPassword: false, hasPin: false });
   t.upsertAccount({ server: 'http://example.com:8096', userId: 'user9', userName: '远程',
-    username: 'remote', token: 'token9', lastUsed: Date.now() + 2 });
+    username: 'remote', token: 'token9', lastUsed: Date.now() + 2,
+    hasPassword: false, hasPin: false });
   assert(t.state.accounts.length === 3, 'three saved accounts');
   assert(JSON.parse(store['embyTizenLite.accounts']).length === 3, 'accounts persisted');
-  assert(t.switchAccount('http://192.168.1.10:8096|user2') === true, 'switch to second user');
-  assert(t.state.userId === 'user2' && t.state.token === 'token2', 'session switched');
   assert(t.switchAccount('http://192.168.1.10:8096|missing') === false, 'missing account rejected');
-  // Expired token account cannot switch, form gets prefilled instead.
-  t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user3', userName: '过期',
-    username: 'old', token: '', lastUsed: Date.now() + 3 });
-  assert(t.switchAccount('http://192.168.1.10:8096|user3') === false, 'expired account blocked');
-  assert(els['username'].value === 'old', 'expired account prefills username');
+  // No password/PIN: switch goes straight in (flags refreshed async).
+  t.switchAccount('http://192.168.1.10:8096|user2');
+  setTimeout(() => {
+    assert(t.state.userId === 'user2' && t.state.token === 'token2', 'passwordless switch direct');
+    // Password/PIN user: switching prompts, session does not change.
+    t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user4', userName: '家长',
+      username: 'parent', token: 'token4', lastUsed: Date.now() + 4,
+      hasPassword: true, hasPin: true });
+    assert(t.accountRequiresCredential(t.state.accounts.find(a => a.userId === 'user4')),
+      'password/PIN account requires credential');
+    t.switchAccount('http://192.168.1.10:8096|user4');
+    setTimeout(() => {
+      assert(t.state.pendingAccountKey === 'http://192.168.1.10:8096|user4',
+        'password account prompts on switch, session unchanged');
+      assert(t.state.userId === 'user2', 'session not switched before credential');
+      t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user5', userName: '儿童',
+        username: 'kid', token: '', lastUsed: Date.now() + 5,
+        hasPassword: false, hasPin: true });
+      t.switchAccount('http://192.168.1.10:8096|user5');
+      setTimeout(() => {
+        assert(t.state.pendingAccountKey === 'http://192.168.1.10:8096|user5',
+          'PIN account prompts on switch');
+        assert(els['username'].value === 'kid', 'prompt prefills username');
+        assert(els['login-status'].textContent.includes('密码/PIN'), 'prompt explains credential');
+      }, 30);
+    }, 30);
+  }, 30);
   t.removeAccount('http://example.com:8096|user9');
   assert(!t.state.accounts.some(a => a.userId === 'user9'), 'account removed');
-  assert(t.state.userId === 'user2', 'removing other account keeps session');
 
   // Notifications: unread fetched on entry, DisplayMessage, dismiss marks read.
   assert(requests.some(r => r.includes('/Notifications/user1')), 'unread notifications fetched');

@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.5.0
+/* Emby Tizen Lite 0.5.1
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,14 +8,14 @@
 (function () {
 'use strict';
 
-var VERSION = '0.5.0';
+var VERSION = '0.5.1';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
 
 var state = {
   view: 'login',
-  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false,
+  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '',
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -380,19 +380,65 @@ function closeSocket() {
   if (state.socket) { try { state.socket.close(); } catch (e) {} state.socket = null; }
   if (state.socketRetry) { clearTimeout(state.socketRetry); state.socketRetry = null; }
 }
+function accountRequiresCredential(a) {
+  // Server-side password or PIN (easy password) set -> prompt on every
+  // switch into this user. Unknown (migrated account, flags not fetched
+  // yet) is treated as requiring input until the server says otherwise.
+  if (!a) return false;
+  if (a.hasPassword === undefined && a.hasPin === undefined) return true;
+  return !!(a.hasPassword || a.hasPin);
+}
+function recordUserFlags(a, user) {
+  if (!user) return;
+  a.hasPassword = !!(user.HasConfiguredPassword || user.HasPassword);
+  a.hasPin = !!user.HasConfiguredEasyPassword;
+}
+function refreshAccountFlags(a, callback) {
+  if (!a.token) { callback(a); return; }
+  var prevServer = state.server, prevToken = state.token;
+  state.server = a.server; state.token = a.token;
+  api('GET', '/Users/' + a.userId, null, function (err, user) {
+    state.server = prevServer; state.token = prevToken;
+    if (!err && user) { recordUserFlags(a, user); upsertAccount(a); }
+    callback(a);
+  });
+}
+function promptAccountCredential(a) {
+  state.pendingAccountKey = accountKeyOf(a);
+  $('server').value = a.server;
+  $('username').value = a.username || a.userName || '';
+  $('password').value = '';
+  renderAccountList();
+  showView('login');
+  setLoginStatus('用户 ' + (a.userName || a.username) + ' 设置了密码/PIN，请输入后登录');
+  focusLogin(state.accounts.length + 2);
+}
 function switchAccount(key) {
   var a = findAccount(key);
   if (!a) return false;
-  if (!a.token) { // expired: prefill the login form for this account
-    $('server').value = a.server; $('username').value = a.username || a.userName || '';
-    $('password').value = '';
-    setLoginStatus('用户 ' + (a.userName || a.username) + ' 登录已过期，请输入密码重新登录');
-    focusLogin(state.accounts.length + 2);
-    return false;
+  if (key === state.accountKey && state.token && state.view !== 'login') {
+    showView('browse'); renderGrid();
+    return true; // already this user, unlocked
   }
-  closeSocket();
-  applyAccount(a);
-  enterBrowse();
+  refreshAccountFlags(a, function (acct) {
+    if (accountRequiresCredential(acct)) { promptAccountCredential(acct); return; }
+    if (!acct.token) {
+      // No password/PIN and no saved token: authenticate silently.
+      state.server = acct.server; state.token = '';
+      api('POST', '/Users/AuthenticateByName',
+        { Username: acct.username || acct.userName, Pw: '' }, function (err, data) {
+          if (err || !data) { promptAccountCredential(acct); return; }
+          acct.token = data.AccessToken;
+          recordUserFlags(acct, data.User);
+          closeSocket(); applyAccount(acct); enterBrowse();
+        });
+      return;
+    }
+    state.pendingAccountKey = '';
+    closeSocket();
+    applyAccount(acct);
+    enterBrowse();
+  });
   return true;
 }
 function removeAccount(key) {
@@ -416,7 +462,7 @@ function renderAccountList() {
       var active = accountKeyOf(a) === state.accountKey;
       return '<button class="account-row" data-account="' + i + '">' +
         '<span>' + esc(a.userName || a.username) + (active ? '（当前）' : '') +
-        (a.token ? '' : '（已过期）') + '</span>' +
+        (a.token ? '' : '（已过期）') + (accountRequiresCredential(a) ? '（需密码/PIN）' : '') + '</span>' +
         '<span class="muted small">' + esc(a.server) + '</span></button>';
     }).join('');
   var nodes = el.children;
@@ -533,9 +579,12 @@ function login() {
   api('POST', '/Users/AuthenticateByName', { Username: user, Pw: pass }, function (err, data) {
     if (err) { setLoginStatus('登录失败：' + err.message); return; }
     $('password').value = '';
-    applyAccount({ server: state.server, userId: data.User.Id,
+    var acct = { server: state.server, userId: data.User.Id,
       userName: data.User.Name || user, username: user,
-      token: data.AccessToken, lastUsed: Date.now() });
+      token: data.AccessToken, lastUsed: Date.now() };
+    recordUserFlags(acct, data.User);
+    state.pendingAccountKey = '';
+    applyAccount(acct);
     enterBrowse();
   });
 }
@@ -2174,9 +2223,16 @@ function init() {
   var active = findAccount(state.accountKey) ||
     state.accounts.filter(function (a) { return a.token; })[0];
   if (active && active.token) {
-    applyAccount(active);
-    $('server').value = state.server;
-    enterBrowse();
+    $('server').value = active.server;
+    refreshAccountFlags(active, function (acct) {
+      if (accountRequiresCredential(acct)) {
+        showAccountPicker();
+        promptAccountCredential(acct);
+      } else {
+        applyAccount(acct);
+        enterBrowse();
+      }
+    });
   } else {
     state.server = load('server') || '';
     $('server').value = state.server;
@@ -2207,6 +2263,7 @@ window.__embyTizenLiteTest = {
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,
   switchAccount: switchAccount,
+  accountRequiresCredential: accountRequiresCredential,
   removeAccount: removeAccount,
   accountKeyOf: accountKeyOf,
   state: state
