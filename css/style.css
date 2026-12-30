@@ -89,3 +89,9 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 #photo-img { width:1920px; height:1080px; object-fit:contain; display:block; }
 #photo-caption { position:absolute; left:0; right:0; bottom:0; padding:28px 56px; font-size:32px; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
 #subtitle.with-bg { background:rgba(0,0,0,.62); border-radius:12px; padding:8px 18px; }
+
+.account-title { margin:18px 0 6px; font-size:24px; }
+.account-row { display:flex; justify-content:space-between; gap:30px; width:100%; text-align:left;
+  font-size:28px; padding:16px 20px; margin:8px 0; border:3px solid #2b425c; border-radius:12px;
+  background:#0b1420; color:#fff; }
+.account-row.focused { border-color:#52b54b; box-shadow:0 0 0 4px rgba(82,181,75,.25); }

@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.3.1
+/* Emby Tizen Lite 0.4.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,14 +8,14 @@
 (function () {
 'use strict';
 
-var VERSION = '0.3.1';
+var VERSION = '0.4.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
 
 var state = {
   view: 'login',
-  server: '', token: '', userId: '', userName: '',
+  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false,
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -37,16 +37,21 @@ function defaultSettings() {
   return { maxBitrate: 120000000, playMode: 'auto', subtitleSize: 44,
     subtitleBg: false, autoplayNext: true, introSkip: 'ask' };
 }
-function loadSettings() {
+function loadSettings(accountKey) {
   try {
-    var raw = localStorage.getItem('embyTizenLite.settings');
+    var raw = (accountKey && localStorage.getItem('embyTizenLite.settings.' + accountKey)) ||
+      localStorage.getItem('embyTizenLite.settings');
     var parsed = raw ? JSON.parse(raw) : {};
     var d = defaultSettings();
     for (var k in d) if (parsed[k] !== undefined) d[k] = parsed[k];
     return d;
   } catch (e) { return defaultSettings(); }
 }
-function saveSettings() { save('settings', JSON.stringify(state.settings)); applySubtitleStyle(); }
+function saveSettings() {
+  save('settings', JSON.stringify(state.settings));
+  if (state.accountKey) save('settings.' + state.accountKey, JSON.stringify(state.settings));
+  applySubtitleStyle();
+}
 function applySubtitleStyle() {
   var el = $('subtitle');
   if (!el) return;
@@ -319,6 +324,117 @@ function streamLabel(s) {
     (s.Width ? ' · ' + s.Width + '×' + s.Height : '');
 }
 
+
+/* ---------------- Multi-user accounts ----------------
+ * Saved accounts: [{server,userId,userName,username,token,lastUsed}].
+ * Passwords are never stored. Switching reuses the saved token; an
+ * expired token drops back to the picker with the form prefilled.
+ * Settings (bitrate/subtitles/...) are kept per account. */
+function accountKeyOf(a) { return a.server + '|' + a.userId; }
+function loadAccounts() {
+  var list = [];
+  try { list = JSON.parse(load('accounts') || '[]') || []; } catch (e) { list = []; }
+  if (!list.length && load('server') && load('token') && load('userId')) {
+    // Migrate the pre-0.4.0 single saved login.
+    list = [{ server: load('server'), userId: load('userId'), userName: load('userName') || '',
+      username: load('username') || '', token: load('token'), lastUsed: Date.now() }];
+  }
+  state.accounts = list.filter(function (a) { return a && a.server && a.userId; });
+  state.accountKey = load('activeAccount') || '';
+  saveAccounts();
+  return state.accounts;
+}
+function saveAccounts() {
+  save('accounts', JSON.stringify(state.accounts));
+  save('activeAccount', state.accountKey || null);
+}
+function upsertAccount(a) {
+  var key = accountKeyOf(a), found = false;
+  state.accounts = state.accounts.map(function (x) {
+    if (accountKeyOf(x) === key) { found = true; return a; }
+    return x;
+  });
+  if (!found) state.accounts.push(a);
+  state.accounts.sort(function (x, y) { return (y.lastUsed || 0) - (x.lastUsed || 0); });
+  saveAccounts();
+}
+function findAccount(key) {
+  for (var i = 0; i < state.accounts.length; i++)
+    if (accountKeyOf(state.accounts[i]) === key) return state.accounts[i];
+  return null;
+}
+function applyAccount(a) {
+  state.server = a.server; state.token = a.token || '';
+  state.userId = a.userId; state.userName = a.userName || a.username || '';
+  state.accountKey = accountKeyOf(a);
+  a.lastUsed = Date.now();
+  state.settings = loadSettings(state.accountKey);
+  applySubtitleStyle();
+  save('server', state.server); save('token', state.token || null);
+  save('userId', state.userId); save('userName', state.userName);
+  save('username', a.username || state.userName);
+  upsertAccount(a);
+}
+function closeSocket() {
+  if (state.socket) { try { state.socket.close(); } catch (e) {} state.socket = null; }
+  if (state.socketRetry) { clearTimeout(state.socketRetry); state.socketRetry = null; }
+}
+function switchAccount(key) {
+  var a = findAccount(key);
+  if (!a) return false;
+  if (!a.token) { // expired: prefill the login form for this account
+    $('server').value = a.server; $('username').value = a.username || a.userName || '';
+    $('password').value = '';
+    setLoginStatus('用户 ' + (a.userName || a.username) + ' 登录已过期，请输入密码重新登录');
+    focusLogin(state.accounts.length + 2);
+    return false;
+  }
+  closeSocket();
+  applyAccount(a);
+  enterBrowse();
+  return true;
+}
+function removeAccount(key) {
+  var wasActive = key === state.accountKey;
+  state.accounts = state.accounts.filter(function (a) { return accountKeyOf(a) !== key; });
+  save('settings.' + key, null);
+  if (wasActive) {
+    closeSocket();
+    state.token = ''; state.userId = ''; state.accountKey = '';
+    save('token', null); save('userId', null);
+  }
+  saveAccounts();
+  return wasActive;
+}
+function renderAccountList() {
+  var el = $('account-list');
+  if (!el) return;
+  if (!state.accounts.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<p class="muted account-title">已保存用户（确认键切换，红键删除）</p>' +
+    state.accounts.map(function (a, i) {
+      var active = accountKeyOf(a) === state.accountKey;
+      return '<button class="account-row" data-account="' + i + '">' +
+        '<span>' + esc(a.userName || a.username) + (active ? '（当前）' : '') +
+        (a.token ? '' : '（已过期）') + '</span>' +
+        '<span class="muted small">' + esc(a.server) + '</span></button>';
+    }).join('');
+  var nodes = el.children;
+  for (var i = 0; i < nodes.length; i++) (function (node) {
+    if (node.getAttribute && node.getAttribute('data-account') != null) {
+      node.onclick = function () {
+        var a = state.accounts[+node.getAttribute('data-account')];
+        if (a) switchAccount(accountKeyOf(a));
+      };
+    }
+  })(nodes[i]);
+}
+function showAccountPicker(status) {
+  renderAccountList();
+  showView('login');
+  if (status) setLoginStatus(status);
+  focusLogin(state.accounts.length ? 0 : (state.server ? 1 : 0));
+}
+
 /* ---------------- Login & browsing ---------------- */
 function setLoginStatus(t) { $('login-status').textContent = t || ''; }
 function login() {
@@ -330,21 +446,22 @@ function login() {
   state.token = '';
   api('POST', '/Users/AuthenticateByName', { Username: user, Pw: pass }, function (err, data) {
     if (err) { setLoginStatus('登录失败：' + err.message); return; }
-    state.token = data.AccessToken;
-    state.userId = data.User.Id;
-    state.userName = data.User.Name || user;
-    save('server', state.server); save('token', state.token);
-    save('userId', state.userId); save('userName', state.userName); save('username', user);
     $('password').value = '';
+    applyAccount({ server: state.server, userId: data.User.Id,
+      userName: data.User.Name || user, username: user,
+      token: data.AccessToken, lastUsed: Date.now() });
     enterBrowse();
   });
 }
 function logout() {
-  if (state.socket) { try { state.socket.close(); } catch (e) {} state.socket = null; }
-  if (state.socketRetry) { clearTimeout(state.socketRetry); state.socketRetry = null; }
-  state.token = ''; state.userId = '';
-  save('token', null); save('userId', null);
-  showView('login'); focusLogin(3);
+  // Back to the account picker; saved accounts stay for one-tap switching.
+  // The current session remains valid until another account is chosen,
+  // so Back from the picker returns to browsing.
+  $('server').value = state.server;
+  $('username').value = '';
+  $('password').value = '';
+  setLoginStatus('');
+  showAccountPicker();
 }
 function enterBrowse() {
   showView('browse');
@@ -357,7 +474,13 @@ function loadMenu() {
   $('content-status').textContent = '正在加载媒体库…';
   api('GET', '/Users/' + state.userId + '/Views', null, function (err, data) {
     if (err) {
-      if (/HTTP 401/.test(err.message)) { logout(); setLoginStatus('登录已过期，请重新登录'); return; }
+      if (/HTTP 401/.test(err.message)) {
+        var cur = findAccount(state.accountKey);
+        if (cur) { cur.token = ''; saveAccounts(); }
+        state.token = ''; save('token', null);
+        showAccountPicker('登录已过期，请选择用户或重新登录');
+        return;
+      }
       $('content-status').textContent = '加载失败：' + err.message; return;
     }
     state.libraries = data.Items || [];
@@ -383,7 +506,7 @@ function loadMenu() {
       return { Id: v.Id, Name: v.Name, Kind: 'library', CollectionType: v.CollectionType };
     })).concat([
       { Id: '__settings', Name: '设置', Kind: 'settings' },
-      { Id: '__logout', Name: '切换用户 / 退出', Kind: 'logout' }
+      { Id: '__logout', Name: '切换用户', Kind: 'logout' }
     ]);
     state.menuIndex = 0;
     renderMenu();
@@ -1522,7 +1645,9 @@ function settingsRows() {
     { id:'server', label:'服务器', value: state.server },
     { id:'user', label:'当前用户', value: state.userName },
     { id:'serverinfo', label:'服务器信息', value: state.serverInfo || '确认键获取' },
-    { id:'switch', label:'切换用户 / 服务器', value: '' },
+    { id:'switch', label:'切换用户（已保存 ' + state.accounts.length + ' 个）', value: '确认键选择' },
+    { id:'adduser', label:'添加用户 / 服务器', value: '' },
+    { id:'removeuser', label:'删除当前用户', value: state.removeArmed ? '再按确认删除' : '' },
     { id:'back', label:'返回', value: '' }
   ];
 }
@@ -1574,7 +1699,26 @@ function runSetting() {
         renderSettings();
       });
       return;
-    case 'switch': logout(); return;
+    case 'switch': state.removeArmed = false; logout(); return;
+    case 'adduser':
+      state.removeArmed = false;
+      $('server').value = state.server; $('username').value = ''; $('password').value = '';
+      setLoginStatus('添加用户：填写服务器、用户名和密码后登录');
+      showAccountPicker();
+      focusLogin(state.accounts.length + 1);
+      return;
+    case 'removeuser':
+      if (!state.removeArmed) {
+        state.removeArmed = true;
+        $('settings-status').textContent = '再按一次确认键，删除已保存用户 ' + state.userName + '（不影响服务器上的账号）';
+        renderSettings();
+        return;
+      }
+      state.removeArmed = false;
+      removeAccount(state.accountKey);
+      if (state.accounts.length && state.accounts[0].token) switchAccount(accountKeyOf(state.accounts[0]));
+      else showAccountPicker('用户已删除，请选择或添加用户');
+      return;
     case 'back': showView('browse'); renderGrid(); return;
     default: return;
   }
@@ -1736,10 +1880,25 @@ function skipIntro() {
 
 /* ---------------- Remote / keyboard ---------------- */
 var loginFocus = 0;
+function loginElements() {
+  var els = [];
+  var list = $('account-list');
+  if (list && list.children) {
+    for (var i = 0; i < list.children.length; i++) {
+      var n = list.children[i];
+      if (n.getAttribute && n.getAttribute('data-account') != null) els.push(n);
+    }
+  }
+  return els.concat([$('server'), $('username'), $('password'), $('login-btn')]);
+}
 function focusLogin(idx) {
-  var els = [$('server'), $('username'), $('password'), $('login-btn')];
+  var els = loginElements();
   loginFocus = Math.max(0, Math.min(els.length - 1, idx));
-  els.forEach(function (el, i) { el.className = (el.id === 'login-btn' ? 'primary ' : '') + (i === loginFocus ? 'focused' : ''); });
+  els.forEach(function (el, i) {
+    var base = el.id === 'login-btn' ? 'primary' :
+      (el.getAttribute && el.getAttribute('data-account') != null) ? 'account-row' : '';
+    el.className = base + (i === loginFocus ? ' focused' : '');
+  });
   if (els[loginFocus].focus) els[loginFocus].focus();
 }
 function moveGrid(dx, dy) {
@@ -1779,9 +1938,28 @@ function onKey(e) {
   }
 
   if (state.view === 'login') {
-    if (code === 40) { focusLogin(loginFocus + 1); e.preventDefault(); }
+    var els = loginElements();
+    var focused = els[loginFocus];
+    var acctIdx = focused && focused.getAttribute ? focused.getAttribute('data-account') : null;
+    if (isBack && state.token && state.userId) { showView('browse'); renderGrid(); e.preventDefault(); }
+    else if (code === 40) { focusLogin(loginFocus + 1); e.preventDefault(); }
     else if (code === 38) { focusLogin(loginFocus - 1); e.preventDefault(); }
-    else if (isEnter && loginFocus === 3) { login(); e.preventDefault(); }
+    else if ((code === 403 || key === 'r' || key === 'R') && acctIdx != null) {
+      var victim = state.accounts[+acctIdx];
+      if (victim) {
+        removeAccount(accountKeyOf(victim));
+        renderAccountList();
+        setLoginStatus('已删除保存的用户 ' + (victim.userName || victim.username));
+        focusLogin(Math.min(loginFocus, loginElements().length - 1));
+      }
+      e.preventDefault();
+    }
+    else if (isEnter && acctIdx != null) {
+      var target = state.accounts[+acctIdx];
+      if (target) switchAccount(accountKeyOf(target));
+      e.preventDefault();
+    }
+    else if (isEnter && focused === $('login-btn')) { login(); e.preventDefault(); }
     else if (isEnter) { focusLogin(loginFocus + 1); e.preventDefault(); }
     return;
   }
@@ -1875,14 +2053,19 @@ function init() {
   $('search-input').onkeydown = function (e) {
     if ((e.keyCode || e.which) === 13) { doSearch(); e.preventDefault(); e.stopPropagation(); }
   };
-  state.server = load('server') || '';
-  state.token = load('token') || '';
-  state.userId = load('userId') || '';
-  state.userName = load('userName') || '';
-  $('server').value = state.server;
-  $('username').value = load('username') || '';
-  if (state.server && state.token && state.userId) enterBrowse();
-  else { showView('login'); focusLogin(state.server ? 1 : 0); }
+  loadAccounts();
+  var active = findAccount(state.accountKey) ||
+    state.accounts.filter(function (a) { return a.token; })[0];
+  if (active && active.token) {
+    applyAccount(active);
+    $('server').value = state.server;
+    enterBrowse();
+  } else {
+    state.server = load('server') || '';
+    $('server').value = state.server;
+    $('username').value = load('username') || '';
+    showAccountPicker();
+  }
   document.addEventListener('visibilitychange', function () {
     if (document.hidden && state.view === 'player' && state.playing && !state.playing.paused) togglePause();
   });
@@ -1899,6 +2082,12 @@ window.__embyTizenLiteTest = {
   normalizeServer: normalizeServer,
   genericItemsPath: genericItemsPath,
   introChapter: introChapter,
-  settingsRows: settingsRows
+  settingsRows: settingsRows,
+  loadAccounts: loadAccounts,
+  upsertAccount: upsertAccount,
+  switchAccount: switchAccount,
+  removeAccount: removeAccount,
+  accountKeyOf: accountKeyOf,
+  state: state
 };
 })();

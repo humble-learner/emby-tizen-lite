@@ -146,8 +146,29 @@ setTimeout(() => {
 
   // Settings rows cover playback/subtitle/autoplay/server.
   const rows = t.settingsRows().map(r => r.id);
-  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'serverinfo', 'switch']
+  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'serverinfo', 'switch', 'adduser', 'removeuser']
     .forEach(id => assert(rows.includes(id), 'setting row ' + id));
 
-  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/search/intro/settings verified');
+  // Multi-user: legacy single login migrated, add/switch/remove accounts.
+  assert(t.state.accounts.length === 1, 'legacy login migrated to accounts');
+  assert(t.state.accountKey === 'http://192.168.1.10:8096|user1', 'active account key');
+  t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user2', userName: '家人',
+    username: 'family', token: 'token2', lastUsed: Date.now() + 1 });
+  t.upsertAccount({ server: 'http://example.com:8096', userId: 'user9', userName: '远程',
+    username: 'remote', token: 'token9', lastUsed: Date.now() + 2 });
+  assert(t.state.accounts.length === 3, 'three saved accounts');
+  assert(JSON.parse(store['embyTizenLite.accounts']).length === 3, 'accounts persisted');
+  assert(t.switchAccount('http://192.168.1.10:8096|user2') === true, 'switch to second user');
+  assert(t.state.userId === 'user2' && t.state.token === 'token2', 'session switched');
+  assert(t.switchAccount('http://192.168.1.10:8096|missing') === false, 'missing account rejected');
+  // Expired token account cannot switch, form gets prefilled instead.
+  t.upsertAccount({ server: 'http://192.168.1.10:8096', userId: 'user3', userName: '过期',
+    username: 'old', token: '', lastUsed: Date.now() + 3 });
+  assert(t.switchAccount('http://192.168.1.10:8096|user3') === false, 'expired account blocked');
+  assert(els['username'].value === 'old', 'expired account prefills username');
+  t.removeAccount('http://example.com:8096|user9');
+  assert(!t.state.accounts.some(a => a.userId === 'user9'), 'account removed');
+  assert(t.state.userId === 'user2', 'removing other account keeps session');
+
+  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/search/intro/settings verified');
 }, 100);
