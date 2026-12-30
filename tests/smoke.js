@@ -126,6 +126,10 @@ setTimeout(() => {
   const subMethods = {};
   profileObj.SubtitleProfiles.forEach(x => { subMethods[x.Format] = x.Method; });
   assert(subMethods.srt === 'External' && subMethods.mov_text === 'External', 'text subs external');
+  // 0.3.1: HLS transcode encode target is H.264 (phone-hosted server cannot
+  // software-encode HEVC in real time); HEVC still listed for stream copy.
+  const hls = profileObj.TranscodingProfiles.find(x => x.Type === 'Video' && x.Protocol === 'hls');
+  assert(hls && hls.VideoCodec === 'h264,hevc', 'h264 encode target, hevc copy: ' + (hls && hls.VideoCodec));
   assert(subMethods.pgssub === 'Encode' && subMethods.dvb_subtitle === 'Encode', 'image subs encode');
 
   // Generic query builder: search + filter + sort.

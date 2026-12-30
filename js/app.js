@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.3.0
+/* Emby Tizen Lite 0.3.1
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.3.0';
+var VERSION = '0.3.1';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -185,8 +185,13 @@ function deviceProfile() {
     ],
     TranscodingProfiles: [
       {
+        // Codec order picks the encode target when the server must
+        // re-encode (copying works for any listed codec). H.264 first:
+        // this profile targets a phone-hosted Emby server, where software
+        // HEVC encoding cannot run in real time, while HEVC sources still
+        // stream-copy untouched when only audio/container needs fixing.
         Container: 'ts', Type: 'Video', Protocol: 'hls', Context: 'Streaming',
-        VideoCodec: 'hevc,h264', AudioCodec: 'eac3,ac3,aac',
+        VideoCodec: 'h264,hevc', AudioCodec: 'eac3,ac3,aac',
         MaxAudioChannels: '6', MinSegments: 1, SegmentLength: 6,
         BreakOnNonKeyFrames: true
       },
@@ -1216,8 +1221,10 @@ function loadSubtitle(item, source, startTicks) {
   if (state.subtitleIndex == null || state.subtitleIndex < 0) return;
   var sub = findStream(source, 'subtitle', state.subtitleIndex);
   if (!sub || !contains(TEXT_SUBTITLES, sub.Codec)) return; // image subs are burned in
-  var url = sub.DeliveryUrl ||
-    ('/Videos/' + item.Id + '/' + source.Id + '/Subtitles/' + sub.Index + '/Stream.vtt');
+  // Always ask Emby for WebVTT: DeliveryUrl serves the native format
+  // (ASS/SMI/SUB/...), which parseCues cannot read, so those subtitles
+  // silently never appeared. The server converts any text subtitle to VTT.
+  var url = '/Videos/' + item.Id + '/' + source.Id + '/Subtitles/' + sub.Index + '/Stream.vtt';
   // When transcoding from an offset, ask Emby for cues from that offset and
   // shift them back onto the absolute timeline.
   if (startTicks > 0 && state.playing && state.playing.method === 'Transcode') {
