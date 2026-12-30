@@ -56,6 +56,9 @@ global.XMLHttpRequest = class {
         LocalTrailerCount: 1
       }
     ]};
+    else if (u.includes('/Notifications/')) data = { Notifications: [
+      { Id: 'n1', Name: 'WatchingEye', Description: '观看时间即将用完', Level: 'Warning', IsRead: false }
+    ]};
     else if (u.includes('/Shows/NextUp')) data = { Items: [
       { Id: 'e1', Name: 'Next Episode', Type: 'Episode', SeriesName: 'Show' }
     ]};
@@ -146,7 +149,7 @@ setTimeout(() => {
 
   // Settings rows cover playback/subtitle/autoplay/server.
   const rows = t.settingsRows().map(r => r.id);
-  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'serverinfo', 'switch', 'adduser', 'removeuser']
+  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'notifications', 'serverinfo', 'switch', 'adduser', 'removeuser']
     .forEach(id => assert(rows.includes(id), 'setting row ' + id));
 
   // Multi-user: legacy single login migrated, add/switch/remove accounts.
@@ -170,5 +173,26 @@ setTimeout(() => {
   assert(!t.state.accounts.some(a => a.userId === 'user9'), 'account removed');
   assert(t.state.userId === 'user2', 'removing other account keeps session');
 
-  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/search/intro/settings verified');
+  // Notifications: unread fetched on entry, DisplayMessage, dismiss marks read.
+  assert(requests.some(r => r.includes('/Notifications/user1')), 'unread notifications fetched');
+  assert(t.state.toasts.some(x => x.title === 'WatchingEye'), 'server notification toast shown');
+  t.handleSocketMessage({ MessageType: 'GeneralCommand', Data: { Name: 'DisplayMessage',
+    Arguments: { Header: '提醒', Text: '还有 5 分钟', TimeoutMs: 0 } } });
+  assert(t.state.toasts.some(x => x.text === '还有 5 分钟'), 'DisplayMessage toast shown');
+  t.handleSocketMessage({ MessageType: 'ServerRestarting', Data: {} });
+  assert(t.state.toasts.some(x => x.text.includes('重启')), 'restart toast shown');
+  const before = requests.length;
+  while (t.state.toasts.length) t.dismissTopToast();
+  assert(t.state.toasts.length === 0, 'toasts dismissed');
+  setTimeout(() => {
+    assert(requests.slice(before).some(r => r.includes('/Notifications/user1/Read')),
+      'dismiss marks server notification read');
+  }, 20);
+  // Duplicate toasts deduped; error toast sticky (no timer).
+  const e1 = t.showToast('无法播放', '测试错误', 'error', 0);
+  const e2 = t.showToast('无法播放', '测试错误', 'error', 0);
+  assert(e1 === e2 && !e1.timer, 'error toast deduped and sticky');
+  t.dismissTopToast();
+
+  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);

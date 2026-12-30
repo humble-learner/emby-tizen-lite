@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.4.0
+/* Emby Tizen Lite 0.5.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.4.0';
+var VERSION = '0.5.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -31,11 +31,12 @@ var state = {
   detailPicker: null, sourceIndex: 0, chapterIndex: 0,
   queue: [], queueIndex: -1, shuffle: false, repeat: 'off',
   photoItems: [], photoIndex: 0, slideshowTimer: null,
-  nextTimer: null, socket: null, socketRetry: null, speed: 1
+  nextTimer: null, socket: null, socketRetry: null, speed: 1,
+  toasts: [], seenNotifications: {}, lastLibraryToastAt: 0
 };
 function defaultSettings() {
   return { maxBitrate: 120000000, playMode: 'auto', subtitleSize: 44,
-    subtitleBg: false, autoplayNext: true, introSkip: 'ask' };
+    subtitleBg: false, autoplayNext: true, introSkip: 'ask', notifications: true };
 }
 function loadSettings(accountKey) {
   try {
@@ -435,6 +436,91 @@ function showAccountPicker(status) {
   focusLogin(state.accounts.length ? 0 : (state.server ? 1 : 0));
 }
 
+
+/* ---------------- Notifications / toasts ----------------
+ * Server notifications (NotificationAdded over WebSocket, unread list via
+ * REST), remote DisplayMessage commands (e.g. WatchingEye time-limit
+ * warnings), server restart notices and playback failures all surface as
+ * toasts over any view. Info toasts auto-dismiss; warning/error stay
+ * until the user presses OK (or Back). Dismissing a server notification
+ * marks it read on the server. */
+function showToast(title, text, level, timeoutMs, notificationId, notificationUserId) {
+  if (state.settings && state.settings.notifications === false && !notificationId && level !== 'error') return null;
+  var toast = { id: makeId(), title: title || '通知', text: text || '',
+    level: level || 'info', notificationId: notificationId || null,
+    notificationUserId: notificationUserId || null, timer: null };
+  // Dedupe identical visible toasts (e.g. repeated LibraryChanged).
+  for (var i = 0; i < state.toasts.length; i++) {
+    if (state.toasts[i].title === toast.title && state.toasts[i].text === toast.text) return state.toasts[i];
+  }
+  state.toasts.push(toast);
+  if (state.toasts.length > 5) dismissToast(state.toasts[0].id, true);
+  var ms = timeoutMs != null ? timeoutMs : (toast.level === 'info' ? 8000 : 0);
+  if (ms > 0) toast.timer = setTimeout(function () { dismissToast(toast.id); }, ms);
+  renderToasts();
+  return toast;
+}
+function dismissToast(id, silent) {
+  var idx = -1;
+  for (var i = 0; i < state.toasts.length; i++) if (state.toasts[i].id === id) idx = i;
+  if (idx < 0) return false;
+  var toast = state.toasts.splice(idx, 1)[0];
+  if (toast.timer) clearTimeout(toast.timer);
+  if (toast.notificationId && (toast.notificationUserId || state.userId)) {
+    api('POST', '/Notifications/' + (toast.notificationUserId || state.userId) + '/Read',
+      { Ids: [toast.notificationId] }, function () {});
+  }
+  renderToasts();
+  return true;
+}
+function dismissTopToast() {
+  if (!state.toasts.length) return false;
+  return dismissToast(state.toasts[state.toasts.length - 1].id);
+}
+function renderToasts() {
+  var el = $('toasts');
+  if (!el) return;
+  el.innerHTML = state.toasts.slice(-3).map(function (t) {
+    return '<div class="toast toast-' + t.level + '" data-toast="' + t.id + '">' +
+      '<div class="toast-title">' + esc(t.title) + '</div>' +
+      (t.text ? '<div class="toast-text">' + esc(t.text) + '</div>' : '') +
+      '<div class="toast-hint">按确认键关闭</div></div>';
+  }).join('');
+  el.className = state.toasts.length ? '' : 'hidden';
+  var nodes = el.children || [];
+  for (var i = 0; i < nodes.length; i++) (function (node) {
+    if (node.getAttribute && node.getAttribute('data-toast')) {
+      node.onclick = function () { dismissToast(node.getAttribute('data-toast')); };
+    }
+  })(nodes[i]);
+}
+function notificationLevel(level) {
+  var l = lower(level || '');
+  if (l.indexOf('error') >= 0 || l === '2') return 'error';
+  if (l.indexOf('warn') >= 0 || l === '1') return 'warning';
+  return 'info';
+}
+function showServerNotification(n) {
+  if (!n || (n.Id && state.seenNotifications[n.Id])) return;
+  if (n.Id) state.seenNotifications[n.Id] = true;
+  showToast(n.Name || '服务器通知', n.Description || '',
+    notificationLevel(n.Level), null, n.Id || null, n.UserId || state.userId);
+}
+function fetchNotifications() {
+  if (!state.userId || !state.token) return;
+  if (state.settings && state.settings.notifications === false) return;
+  api('GET', '/Notifications/' + state.userId + '?IsRead=false&Limit=10', null, function (err, data) {
+    if (err || !data) return;
+    var list = data.Notifications || data.Items || [];
+    // Oldest first so the newest ends up on top.
+    list.slice().reverse().forEach(showServerNotification);
+  });
+}
+function playbackFail(message) {
+  $('player-status').textContent = message + '。按确认键关闭提醒，返回键退出，信息键看诊断。';
+  showToast('无法播放', message, 'error', 0);
+}
+
 /* ---------------- Login & browsing ---------------- */
 function setLoginStatus(t) { $('login-status').textContent = t || ''; }
 function login() {
@@ -513,6 +599,7 @@ function loadMenu() {
     openMenuItem(state.menu[0], true);
     announceCapabilities();
     connectSocket();
+    fetchNotifications();
   });
 }
 function renderMenu() {
@@ -1257,11 +1344,11 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
   $('subtitle').textContent = '';
   api('POST', '/Items/' + item.Id + '/PlaybackInfo', body, function (err, data) {
     if (err) {
-      $('player-status').textContent = '获取播放信息失败：' + err.message + '（返回键退出）';
+      playbackFail('获取播放信息失败：' + err.message);
       return;
     }
     var source = data && data.MediaSources && data.MediaSources[0];
-    if (!source) { $('player-status').textContent = '服务器没有返回可播放的媒体源（返回键退出）'; return; }
+    if (!source) { playbackFail('服务器没有返回可播放的媒体源'); return; }
     var playSessionId = data.PlaySessionId || makeId();
     function proceed(source, playSessionId) {
     var url = '', method = '';
@@ -1330,9 +1417,9 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
         EnableTranscoding: state.playMode !== 'direct' || forced,
         MaxStreamingBitrate: state.settings.maxBitrate
       }, function (err2, openedData) {
-        if (err2) { $('player-status').textContent = '打开直播流失败：' + err2.message + '（返回键退出）'; return; }
+        if (err2) { playbackFail('打开直播流失败：' + err2.message); return; }
         var opened = (openedData && openedData.MediaSource) || openedData;
-        if (!opened) { $('player-status').textContent = '直播流没有返回媒体源（返回键退出）'; return; }
+        if (!opened) { playbackFail('直播流没有返回媒体源'); return; }
         proceed(opened, playSessionId);
       });
     } else proceed(source, playSessionId);
@@ -1470,7 +1557,7 @@ function onPlayerError(message) {
     stopPlayerEngine();
     startPlayback(item, false, true);
   } else {
-    $('player-status').textContent = message + '。按信息键看诊断，返回键退出。';
+    playbackFail(message);
     $('diagnostics').className = '';
   }
 }
@@ -1642,6 +1729,7 @@ function settingsRows() {
     { id:'subbg', label:'字幕背景', value: s.subtitleBg ? '开' : '关' },
     { id:'autoplay', label:'自动播放下一集/下一项', value: s.autoplayNext ? '开' : '关' },
     { id:'intro', label:'跳过片头', value: ({ask:'提示（绿键跳过）',auto:'自动跳过',off:'关闭'})[s.introSkip] },
+    { id:'notifications', label:'服务器通知提醒', value: s.notifications === false ? '关' : '开' },
     { id:'server', label:'服务器', value: state.server },
     { id:'user', label:'当前用户', value: state.userName },
     { id:'serverinfo', label:'服务器信息', value: state.serverInfo || '确认键获取' },
@@ -1685,6 +1773,10 @@ function runSetting() {
       break;
     }
     case 'subbg': s.subtitleBg = !s.subtitleBg; break;
+    case 'notifications':
+      s.notifications = s.notifications === false ? true : false;
+      if (s.notifications) fetchNotifications();
+      break;
     case 'autoplay': s.autoplayNext = !s.autoplayNext; break;
     case 'intro':
       s.introSkip = s.introSkip === 'ask' ? 'auto' : s.introSkip === 'auto' ? 'off' : 'ask';
@@ -1808,10 +1900,31 @@ function handleSocketMessage(msg) {
       setupDetailSource();
       startPlayback(item, false, false, data.StartPositionTicks || 0);
     });
+  } else if (msg.MessageType === 'NotificationAdded') {
+    if (data && (data.Name || data.Description)) showServerNotification(data);
+    else fetchNotifications();
+  } else if (msg.MessageType === 'ServerRestarting') {
+    showToast('服务器通知', '服务器正在重启，播放可能会中断', 'warning', 0);
+  } else if (msg.MessageType === 'ServerShuttingDown') {
+    showToast('服务器通知', '服务器正在关闭', 'error', 0);
+  } else if (msg.MessageType === 'RestartRequired') {
+    showToast('服务器通知', '服务器需要重启才能完成更新', 'warning', 0);
+  } else if (msg.MessageType === 'LibraryChanged') {
+    var added = (data.ItemsAdded || []).length;
+    if (added && Date.now() - state.lastLibraryToastAt > 30000) {
+      state.lastLibraryToastAt = Date.now();
+      showToast('媒体库更新', '新增了 ' + added + ' 项内容', 'info', 6000);
+    }
+  } else if (msg.MessageType === 'UserDeleted') {
+    if (String(data) === String(state.userId) || (data && data.Id === state.userId)) {
+      showToast('账号通知', '当前用户已被服务器删除', 'error', 0);
+    }
   } else if (msg.MessageType === 'GeneralCommand') {
     var name = data.Name;
     if (name === 'DisplayMessage' && data.Arguments) {
-      $('player-status').textContent = data.Arguments.Text || '';
+      // e.g. WatchingEye time-limit warnings and admin messages.
+      showToast(data.Arguments.Header || '服务器消息', data.Arguments.Text || '',
+        'warning', data.Arguments.TimeoutMs ? +data.Arguments.TimeoutMs : 0);
       showOsd();
     } else if (name === 'GoHome') { showView('browse'); openMenuItem(state.menu[0]); }
     else if (name === 'GoToSettings') openSettings();
@@ -1930,6 +2043,10 @@ function onKey(e) {
   var isEnter = code === 13 || key === 'Enter';
   var isInfo = code === 457 || key === 'i' || key === 'I' || key === 'Info';
 
+  if (state.toasts.length && (isEnter || isBack)) {
+    dismissTopToast();
+    e.preventDefault(); return;
+  }
   if (isInfo && (state.view === 'player' || state.view === 'detail')) {
     var d = $('diagnostics');
     if (state.view === 'player') d.className = d.className === 'hidden' ? '' : 'hidden';
@@ -2083,6 +2200,10 @@ window.__embyTizenLiteTest = {
   genericItemsPath: genericItemsPath,
   introChapter: introChapter,
   settingsRows: settingsRows,
+  showToast: showToast,
+  dismissTopToast: dismissTopToast,
+  handleSocketMessage: handleSocketMessage,
+  fetchNotifications: fetchNotifications,
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,
   switchAccount: switchAccount,
