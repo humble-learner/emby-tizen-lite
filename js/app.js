@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.9.0
+/* Emby Tizen Lite 0.9.1
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.9.0';
+var VERSION = '0.9.1';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -240,6 +240,7 @@ function deviceProfile() {
       {
         Type: 'Video', Codec: 'hevc',
         Conditions: [
+          { Condition: 'EqualsAny', Property: 'VideoRange', Value: 'SDR|HDR10|HDR10Plus|HLG', IsRequired: true },
           { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '10', IsRequired: false },
           { Condition: 'LessThanEqual', Property: 'Width', Value: '4096', IsRequired: false },
           { Condition: 'LessThanEqual', Property: 'Height', Value: '2160', IsRequired: false }
@@ -1257,7 +1258,9 @@ function renderDetail() {
     lines.push('字幕：' + (state.subtitleIndex < 0 ? '关闭' : streamLabel(findStream(src, 'subtitle', state.subtitleIndex))));
     var audio = findStream(src, 'audio', state.audioIndex);
     if (audio && !contains(COMPATIBLE_AUDIO, audio.Codec)) {
-      lines.push('提示：' + audio.Codec + ' 电视不能直接解码，播放时服务器会自动转码音频（视频尽量直通）。');
+      lines.push(sourceIsDolbyVision(src)
+        ? '提示：杜比视界 + ' + audio.Codec + ' 三星电视都不能直解，播放时服务器转码为 H.264 + 兼容音频（手机服务器转码 4K 可能缓冲）。'
+        : '提示：' + audio.Codec + ' 电视不能直接解码，播放时服务器会自动转码音频（视频尽量直通）。');
     }
     var sub = findStream(src, 'subtitle', state.subtitleIndex);
     if (sub && contains(IMAGE_SUBTITLES, sub.Codec)) lines.push('提示：图形字幕需要服务器烧录，会触发转码。');
@@ -1536,11 +1539,19 @@ function runDetailAction() {
 }
 
 /* ---------------- Playback negotiation ---------------- */
+function sourceIsDolbyVision(source) {
+  var v = source ? streamsOf(source, 'video')[0] : null;
+  if (!v) return false;
+  var tag = lower([v.VideoRangeType, v.VideoRange, v.ExtendedVideoType,
+    v.ExtendedVideoSubType, v.Profile].join(' '));
+  return tag.indexOf('dovi') >= 0 || tag.indexOf('dolby') >= 0;
+}
 function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
   var startTicks = overrideTicks || 0;
   if (!overrideTicks && !fromStart && item.UserData && item.UserData.PlaybackPositionTicks) startTicks = item.UserData.PlaybackPositionTicks;
   if (forceTranscodeRetry && state.playing) startTicks = Math.floor(state.playing.positionMs * 10000);
   var forced = forceTranscodeRetry || state.playMode === 'transcode';
+  var isDV = sourceIsDolbyVision(state.detailSource);
   var body = {
     UserId: state.userId,
     DeviceProfile: deviceProfile(),
@@ -1548,17 +1559,18 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
     EnableDirectPlay: !forced,
     EnableDirectStream: !forced,
     EnableTranscoding: state.playMode !== 'direct' || forced,
-    AllowVideoStreamCopy: true,
+    AllowVideoStreamCopy: !isDV, // Samsung cannot decode Dolby Vision; force H.264 transcode
     AllowAudioStreamCopy: true,
     AutoOpenLiveStream: true,
-    MaxStreamingBitrate: state.settings.maxBitrate
+    MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
   };
   if (state.audioIndex != null) body.AudioStreamIndex = state.audioIndex;
   if (state.subtitleIndex != null) body.SubtitleStreamIndex = state.subtitleIndex;
   if (state.detailSource && state.detailSource.Id) body.MediaSourceId = state.detailSource.Id;
 
   showView('player');
-  $('player-status').textContent = forceTranscodeRetry ? '直连失败，正在改用服务器转码重试…' : '正在协商播放方式…';
+  $('player-status').textContent = isDV ? '杜比视界：三星电视不支持，服务器转码为 H.264 后播放…' :
+    forceTranscodeRetry ? '直连失败，正在改用服务器转码重试…' : '正在协商播放方式…';
   $('subtitle').textContent = '';
   api('POST', '/Items/' + item.Id + '/PlaybackInfo', body, function (err, data) {
     if (err) {
@@ -1633,7 +1645,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
         DeviceProfile: deviceProfile(), StartTimeTicks: startTicks,
         EnableDirectPlay: !forced, EnableDirectStream: !forced,
         EnableTranscoding: state.playMode !== 'direct' || forced,
-        MaxStreamingBitrate: state.settings.maxBitrate
+        MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
       }, function (err2, openedData) {
         if (err2) { playbackFail('打开直播流失败：' + err2.message); return; }
         var opened = (openedData && openedData.MediaSource) || openedData;
@@ -2418,6 +2430,7 @@ window.__embyTizenLiteTest = {
   connectHost: connectHost,
   showAccountManagement: showAccountManagement,
   renderAccountList: renderAccountList,
+  sourceIsDolbyVision: sourceIsDolbyVision,
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,
   switchAccount: switchAccount,

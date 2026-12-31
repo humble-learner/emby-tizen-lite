@@ -268,5 +268,14 @@ setTimeout(() => {
     assert(els['account-list'].innerHTML.includes('更换主机'), 'change host row shown');
   }, 200);
 
+  // Dolby Vision: excluded from HEVC copy profile, detected on source.
+  const hevcProfile = profileObj.CodecProfiles.find(x => x.Codec === 'hevc');
+  assert(hevcProfile.Conditions.some(c => c.Property === 'VideoRange' &&
+    c.Value.includes('HDR10') && !c.Value.includes('DOVI')), 'DV excluded from hevc profile');
+  assert(t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
+    VideoRangeType:'DOVIWithHDR10' }] }), 'DV source detected');
+  assert(!t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
+    VideoRangeType:'HDR10' }] }), 'HDR10 not DV');
+
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);

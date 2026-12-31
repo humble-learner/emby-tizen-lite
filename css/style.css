@@ -52,7 +52,7 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 #detail-meta { font-size:28px; }
 #detail-overview { font-size:29px; line-height:1.6; max-height:190px; overflow:hidden; color:#dce7f2; }
 .streams { font-size:24px; line-height:1.55; color:#a9bdd1; background:rgba(8,15,24,.72); border-radius:14px; padding:18px 22px; margin:22px 0; white-space:pre-line; }
-#detail-actions { display:flex; flex-wrap:wrap; gap:18px; }
+#detail-actions { display:flex; flex-wrap:wrap; gap:14px; max-width:100%; }
 #detail-actions button { font-size:28px; }
 
 /* Player */
@@ -65,7 +65,7 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 #progress-track { height:10px; background:rgba(255,255,255,.28); border-radius:6px; }
 #progress-bar { height:100%; width:0; background:#52b54b; border-radius:6px; }
 #osd-time { font-size:26px; margin:14px 0; }
-#player-status { position:absolute; top:70px; left:0; right:0; text-align:center; font-size:38px; text-shadow:2px 2px 5px #000; }
+#player-status { position:absolute; z-index:70; top:70px; left:0; right:0; text-align:center; font-size:38px; text-shadow:2px 2px 5px #000; }
 #diagnostics { position:absolute; top:48px; left:64px; max-width:1180px; background:rgba(0,0,0,.82); border:1px solid #35506e; border-radius:16px; padding:26px 30px; font-size:25px; line-height:1.55; white-space:pre-line; }
 
 /* 0.2.0 feature-parity additions */
@@ -78,8 +78,8 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .card .badge { display:inline-block; background:rgba(82,181,75,.18); color:#9fe39a; border-radius:6px; padding:2px 8px; margin-right:6px; font-size:19px; }
 .card .fav { color:#ffd479; }
 .people { font-size:25px; line-height:1.5; color:#c8d6e5; margin-top:14px; max-height:76px; overflow:hidden; }
-#detail-actions { max-height:300px; overflow:hidden; }
-#detail-actions button { padding:14px 20px; }
+#detail-actions button { padding:12px 18px; font-size:26px; flex:0 1 auto; max-width:100%;
+  white-space:nowrap; box-sizing:border-box; }
 .settings-card { width:1040px; margin:64px auto; background:rgba(10,18,29,.96); border:1px solid #24384f; border-radius:28px; padding:48px 64px; }
 .settings-card h2 { font-size:56px; margin:0 0 30px; }
 .setting-row { display:flex; justify-content:space-between; gap:40px; font-size:30px; padding:20px 22px; margin:10px 0; border:3px solid transparent; border-radius:14px; background:#0e1a29; }
@@ -96,7 +96,7 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
   background:#0b1420; color:#fff; }
 .account-row.focused { border-color:#52b54b; box-shadow:0 0 0 4px rgba(82,181,75,.25); }
 
-#toasts { position:absolute; top:36px; left:50%; transform:translateX(-50%); z-index:60;
+#toasts { position:absolute; bottom:48px; left:50%; transform:translateX(-50%); z-index:60;
   width:980px; display:flex; flex-direction:column; gap:14px; }
 #toasts.hidden { display:none; }
 .toast { background:rgba(10,18,29,.96); border:3px solid #2b6cb0; border-radius:18px;
