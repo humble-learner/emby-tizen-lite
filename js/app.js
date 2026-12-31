@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.9.1
+/* Emby Tizen Lite 0.9.2
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.9.1';
+var VERSION = '0.9.2';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1011,7 +1011,9 @@ function openLibrary(m) {
       includeTypes: type === 'photos' ? 'Photo,Folder' : 'Video,Movie,Folder' };
     loadQuery(m.Name, genericItemsPath(g3), { title:m.Name, generic:g3, menu:m }); return;
   }
-  var g = { parentId:m.Id };
+  var inc = type === 'tvshows' ? 'Series' : type === 'movies' ? 'Movie' :
+    'Movie,Series,Video,MusicVideo';
+  var g = { parentId:m.Id, recursive:true, includeTypes:inc };
   loadQuery(m.Name, genericItemsPath(g), { title:m.Name, generic:g, menu:m });
 }
 function openSearchPopup() {
@@ -1139,8 +1141,11 @@ function activateItem(item) {
       '&UserId=' + state.userId + '&' + ITEM_FIELDS);
   } else if (type === 'MusicArtist') {
     pushBrowse(item.Name, { albumArtistId:item.Id, recursive:true, includeTypes:'MusicAlbum' });
-  } else if (type === 'MusicAlbum' || type === 'BoxSet' || item.IsFolder) {
-    pushBrowse(item.Name, { parentId:item.Id });
+  } else if (type === 'MusicAlbum') {
+    pushBrowse(item.Name, { parentId:item.Id, recursive:true, includeTypes:'Audio' });
+  } else if (type === 'BoxSet' || item.IsFolder) {
+    pushBrowse(item.Name, { parentId:item.Id, recursive:true,
+      includeTypes:'Movie,Series,Video,MusicVideo' });
   } else if (type === 'Playlist') {
     pushBrowse(item.Name, null, '/Playlists/' + item.Id + '/Items?UserId=' + state.userId + '&' + ITEM_FIELDS);
   } else if (type === 'Genre') {
