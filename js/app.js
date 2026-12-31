@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.6.0
+/* Emby Tizen Lite 0.7.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,14 +8,15 @@
 (function () {
 'use strict';
 
-var VERSION = '0.6.0';
+var VERSION = '0.7.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
 
 var state = {
   view: 'login',
-  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '',
+  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '', loginMode: 'host', hostServer: '', hostName: '',
+  publicUsers: [], accountRows: [], credentialManual: false,
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -416,13 +417,12 @@ function refreshAccountFlags(a, callback) {
 }
 function promptAccountCredential(a) {
   state.pendingAccountKey = accountKeyOf(a);
+  state.hostServer = a.server;
   $('server').value = serverDisplay(a.server);
   $('username').value = a.username || a.userName || '';
   $('password').value = '';
-  renderAccountList();
-  showView('login');
+  showCredentialScreen(a.userName || a.username, false);
   setLoginStatus('用户 ' + (a.userName || a.username) + ' 设置了密码/PIN，请输入后登录');
-  focusLogin(state.accounts.length + 2);
 }
 function switchAccount(key) {
   var a = findAccount(key);
@@ -464,51 +464,172 @@ function removeAccount(key) {
   saveAccounts();
   return wasActive;
 }
+/* ---- Host connect -> account management (like the official client) ----
+ * Step 1: enter host IP:port and connect. Step 2: a new screen lists
+ * the host's accounts (public users from /Users/Public merged with saved
+ * accounts) to switch / add / delete. Password/PIN users get a
+ * credential screen; passwordless users enter directly. */
+function setLoginMode(mode) {
+  state.loginMode = mode;
+  var sections = { host: 'host-section', accounts: 'account-section', credential: 'credential-section' };
+  for (var k in sections) {
+    var el = $(sections[k]);
+    if (el) el.className = k === mode ? '' : 'hidden';
+  }
+  var title = $('login-title');
+  if (title) title.innerHTML = mode === 'accounts' ? '账号<span>管理</span>' :
+    mode === 'credential' ? (state.credentialManual ? '添加<span>用户</span>' : '输入<span>密码/PIN</span>') :
+    'Emby <span>Tizen Lite</span>';
+  var hint = $('login-hint');
+  if (hint) hint.textContent = mode === 'host'
+    ? '输入主机 IP:端口（已预填 192.168. 前缀），确认键连接主机。'
+    : mode === 'accounts'
+    ? '遥控器：方向键移动，确认键进入账号，红键删除已保存记录（按两次确认），返回键回上一级。'
+    : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
+  showView('login');
+}
+function apiPublic(server, path, callback) {
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', server + path, true);
+  xhr.timeout = 15000;
+  xhr.setRequestHeader('X-Emby-Authorization',
+    'Emby Client="Emby Tizen Lite", Device="Samsung TV", DeviceId="' + state.deviceId + '", Version="' + VERSION + '"');
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== 4) return;
+    var data = null;
+    try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) {}
+    if (xhr.status >= 200 && xhr.status < 300) callback(null, data);
+    else callback(new Error('HTTP ' + xhr.status), data);
+  };
+  xhr.onerror = function () { callback(new Error('无法连接主机')); };
+  xhr.ontimeout = function () { callback(new Error('连接主机超时')); };
+  xhr.send();
+}
+function connectHost() {
+  var server = normalizeServer($('server').value);
+  if (!server) { setLoginStatus('请填写主机 IP:端口，如 192.168.1.10:8096'); return; }
+  setLoginStatus('正在连接主机 ' + serverDisplay(server) + ' …');
+  apiPublic(server, '/System/Info/Public', function (err, info) {
+    if (err) { setLoginStatus('连接主机失败：' + err.message + '，请检查 IP:端口'); return; }
+    state.hostServer = server;
+    state.hostName = (info && info.ServerName) || '';
+    showAccountManagement(server);
+  });
+}
+function showAccountManagement(server) {
+  state.hostServer = server || state.hostServer || state.server;
+  state.deleteArmedKey = '';
+  setLoginMode('accounts');
+  var line = $('host-line');
+  if (line) line.textContent = '已连接主机：' + (state.hostName ? state.hostName + ' · ' : '') +
+    serverDisplay(state.hostServer);
+  setLoginStatus('正在获取账号列表…');
+  renderAccountList();
+  focusLogin(0);
+  apiPublic(state.hostServer, '/Users/Public', function (err, users) {
+    state.publicUsers = (!err && users) ? users : [];
+    renderAccountList();
+    setLoginStatus(err ? '获取账号列表失败，可用「添加用户」手动登录' : '');
+    focusLogin(0);
+  });
+}
+function buildAccountRows() {
+  var rows = [], seen = {};
+  (state.publicUsers || []).forEach(function (u) {
+    var saved = null;
+    state.accounts.forEach(function (a) {
+      if (a.server === state.hostServer && a.userId === u.Id) saved = a;
+    });
+    seen[u.Id] = true;
+    rows.push({ name: u.Name, userId: u.Id, savedKey: saved ? accountKeyOf(saved) : '',
+      requires: !!(u.HasPassword || u.HasConfiguredPassword || u.HasConfiguredEasyPassword),
+      current: saved && accountKeyOf(saved) === state.accountKey,
+      expired: saved && !saved.token });
+  });
+  // Saved accounts on this host that are not public (hidden users).
+  state.accounts.forEach(function (a) {
+    if (a.server === state.hostServer && !seen[a.userId]) {
+      rows.push({ name: a.userName || a.username, userId: a.userId,
+        savedKey: accountKeyOf(a), requires: accountRequiresCredential(a),
+        current: accountKeyOf(a) === state.accountKey, expired: !a.token });
+    }
+  });
+  return rows;
+}
 function renderAccountList() {
   var el = $('account-list');
   if (!el) return;
-  el.innerHTML = '<p class="muted account-title">用户管理（确认键切换，红键删除）</p>' +
-    state.accounts.map(function (a, i) {
-      var active = accountKeyOf(a) === state.accountKey;
-      return '<button class="account-row" data-account="' + i + '">' +
-        '<span>' + esc(a.userName || a.username) + (active ? '（当前）' : '') +
-        (a.token ? '' : '（已过期）') + (accountRequiresCredential(a) ? '（需密码/PIN）' : '') + '</span>' +
-        '<span class="muted small">' + esc(serverDisplay(a.server)) + '</span></button>';
-    }).join('') +
+  state.accountRows = buildAccountRows();
+  el.innerHTML = state.accountRows.map(function (r, i) {
+    return '<button class="account-row" data-row="' + i + '">' +
+      '<span class="avatar">' + esc((r.name || '?').charAt(0).toUpperCase()) + '</span>' +
+      '<span>' + esc(r.name) + (r.current ? '（当前）' : '') +
+      (r.expired ? '（已过期）' : '') + (r.requires ? '（需密码/PIN）' : '') + '</span>' +
+      '<span class="muted small">' + (r.savedKey ? '已保存' : '') + '</span></button>';
+  }).join('') +
     '<button class="account-row add-user-row" data-adduser="1"><span>＋ 添加用户</span>' +
-    '<span class="muted small">新用户或新服务器</span></button>';
+    '<span class="muted small">手动输入用户名</span></button>' +
+    '<button class="account-row" data-changehost="1"><span>更换主机</span>' +
+    '<span class="muted small">' + esc(serverDisplay(state.hostServer)) + '</span></button>';
   var nodes = el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
-    if (node.getAttribute && node.getAttribute('data-account') != null) {
-      node.onclick = function () {
-        var a = state.accounts[+node.getAttribute('data-account')];
-        if (a) switchAccount(accountKeyOf(a));
-      };
-    } else if (node.getAttribute && node.getAttribute('data-adduser') != null) {
+    if (!node.getAttribute) return;
+    if (node.getAttribute('data-row') != null) {
+      node.onclick = function () { selectAccountRow(state.accountRows[+node.getAttribute('data-row')]); };
+    } else if (node.getAttribute('data-adduser') != null) {
       node.onclick = function () { startAddUser(); };
+    } else if (node.getAttribute('data-changehost') != null) {
+      node.onclick = function () { showHostScreen(); };
     }
   })(nodes[i]);
 }
+function selectAccountRow(row) {
+  if (!row) return;
+  if (row.savedKey) { switchAccount(row.savedKey); return; }
+  if (row.requires) {
+    $('username').value = row.name;
+    $('password').value = '';
+    showCredentialScreen(row.name, false);
+    setLoginStatus('用户 ' + row.name + ' 设置了密码/PIN，请输入后登录');
+    return;
+  }
+  // Passwordless public user: enter directly.
+  $('username').value = row.name;
+  $('password').value = '';
+  login();
+}
+function showCredentialScreen(name, manual) {
+  state.credentialManual = !!manual;
+  var t = $('credential-title');
+  if (t) t.textContent = manual ? '添加用户' : ('账号：' + name);
+  var uRow = $('username-row');
+  if (uRow) uRow.className = manual ? '' : 'hidden';
+  setLoginMode('credential');
+  focusLogin(manual ? 0 : 0);
+}
 function startAddUser() {
   state.deleteArmedKey = '';
-  $('server').value = serverDisplay(state.server);
   $('username').value = '';
   $('password').value = '';
-  renderAccountList();
-  showView('login');
-  setLoginStatus('添加用户：确认服务器 IP:端口，输入用户名和密码后登录');
-  focusLogin(state.accounts.length + 2);
+  showCredentialScreen('', true);
+  setLoginStatus('添加用户：输入用户名和密码后登录（无密码用户密码留空）');
+}
+function showHostScreen() {
+  state.deleteArmedKey = '';
+  $('server').value = serverDisplay(state.hostServer || state.server);
+  setLoginMode('host');
+  setLoginStatus('');
+  focusLogin(0);
 }
 function showAccountPicker(status) {
-  state.deleteArmedKey = '';
-  var title = $('login-title');
-  if (title) title.innerHTML = state.token ? '用户<span>管理</span>' : 'Emby <span>Tizen Lite</span>';
-  renderAccountList();
-  showView('login');
-  if (status) setLoginStatus(status);
-  focusLogin(state.accounts.length ? 0 : (state.server ? 1 : 0));
+  if (state.server && (state.token || state.hostServer)) {
+    showAccountManagement(state.hostServer || state.server);
+    if (status) setLoginStatus(status);
+  } else {
+    showHostScreen();
+    if (status) setLoginStatus(status);
+  }
 }
-
 
 /* ---------------- Notifications / toasts ----------------
  * Server notifications (NotificationAdded over WebSocket, unread list via
@@ -600,10 +721,10 @@ function playbackFail(message) {
 /* ---------------- Login & browsing ---------------- */
 function setLoginStatus(t) { $('login-status').textContent = t || ''; }
 function login() {
-  state.server = normalizeServer($('server').value);
+  state.server = state.hostServer || normalizeServer($('server').value);
   var user = $('username').value.replace(/^\s+|\s+$/g, '');
   var pass = $('password').value;
-  if (!state.server || !user) { setLoginStatus('请填写服务器 IP:端口（如 192.168.1.10:8096）和用户名'); return; }
+  if (!state.server || !user) { setLoginStatus('请填写用户名'); return; }
   setLoginStatus('正在登录…');
   state.token = '';
   api('POST', '/Users/AuthenticateByName', { Username: user, Pw: pass }, function (err, data) {
@@ -619,14 +740,12 @@ function login() {
   });
 }
 function logout() {
-  // Back to the account picker; saved accounts stay for one-tap switching.
-  // The current session remains valid until another account is chosen,
-  // so Back from the picker returns to browsing.
-  $('server').value = serverDisplay(state.server);
+  // Connected host -> account management screen; session stays valid
+  // until another account is chosen, Back returns to browsing.
+  state.hostServer = state.server;
   $('username').value = '';
   $('password').value = '';
-  setLoginStatus('');
-  showAccountPicker();
+  showAccountManagement(state.server);
 }
 function enterBrowse() {
   showView('browse');
@@ -2052,22 +2171,33 @@ function skipIntro() {
 /* ---------------- Remote / keyboard ---------------- */
 var loginFocus = 0;
 function loginElements() {
+  if (state.loginMode === 'host') return [$('server'), $('connect-btn')];
+  if (state.loginMode === 'credential') {
+    return state.credentialManual
+      ? [$('username'), $('password'), $('login-btn'), $('credential-back')]
+      : [$('password'), $('login-btn'), $('credential-back')];
+  }
   var els = [];
   var list = $('account-list');
   if (list && list.children) {
     for (var i = 0; i < list.children.length; i++) {
       var n = list.children[i];
-      if (n.getAttribute && (n.getAttribute('data-account') != null || n.getAttribute('data-adduser') != null)) els.push(n);
+      if (n.getAttribute && (n.getAttribute('data-row') != null ||
+          n.getAttribute('data-adduser') != null ||
+          n.getAttribute('data-changehost') != null)) els.push(n);
     }
   }
-  return els.concat([$('server'), $('username'), $('password'), $('login-btn')]);
+  return els;
 }
 function focusLogin(idx) {
   var els = loginElements();
+  if (!els.length) { loginFocus = 0; return; }
   loginFocus = Math.max(0, Math.min(els.length - 1, idx));
   els.forEach(function (el, i) {
-    var base = el.id === 'login-btn' ? 'primary' :
-      (el.getAttribute && el.getAttribute('data-account') != null) ? 'account-row' : '';
+    var base = (el.id === 'login-btn' || el.id === 'connect-btn') ? 'primary' :
+      (el.getAttribute && (el.getAttribute('data-row') != null ||
+        el.getAttribute('data-adduser') != null ||
+        el.getAttribute('data-changehost') != null)) ? 'account-row' : '';
     el.className = base + (i === loginFocus ? ' focused' : '');
   });
   if (els[loginFocus].focus) els[loginFocus].focus();
@@ -2115,38 +2245,41 @@ function onKey(e) {
   if (state.view === 'login') {
     var els = loginElements();
     var focused = els[loginFocus];
-    var acctIdx = focused && focused.getAttribute ? focused.getAttribute('data-account') : null;
-    var isAddRow = focused && focused.getAttribute && focused.getAttribute('data-adduser') != null;
-    if (isBack && state.token && state.userId) { showView('browse'); renderGrid(); e.preventDefault(); }
+    var rowIdx = focused && focused.getAttribute ? focused.getAttribute('data-row') : null;
+    var row = rowIdx != null ? state.accountRows[+rowIdx] : null;
+    if (isBack) {
+      if (state.loginMode === 'credential') { showAccountManagement(state.hostServer); }
+      else if (state.loginMode === 'accounts' && state.token && state.hostServer === state.server) {
+        showView('browse'); renderGrid();
+      } else if (state.loginMode === 'accounts') { showHostScreen(); }
+      else if (state.token && state.userId) { showView('browse'); renderGrid(); }
+      e.preventDefault();
+    }
     else if (code === 40) { state.deleteArmedKey = ''; focusLogin(loginFocus + 1); e.preventDefault(); }
     else if (code === 38) { state.deleteArmedKey = ''; focusLogin(loginFocus - 1); e.preventDefault(); }
-    else if ((code === 403 || key === 'r' || key === 'R') && acctIdx != null) {
-      var victim = state.accounts[+acctIdx];
-      if (victim) {
-        var vKey = accountKeyOf(victim);
-        if (state.deleteArmedKey !== vKey) {
-          state.deleteArmedKey = vKey;
-          setLoginStatus('再按一次红键，删除已保存用户 ' + (victim.userName || victim.username) +
-            '（只删电视上的记录，不影响服务器账号）');
-        } else {
-          state.deleteArmedKey = '';
-          var wasCurrent = vKey === state.accountKey;
-          removeAccount(vKey);
-          renderAccountList();
-          setLoginStatus('已删除保存的用户 ' + (victim.userName || victim.username) +
-            (wasCurrent ? '，请选择其他用户或添加用户' : ''));
-          focusLogin(Math.min(loginFocus, loginElements().length - 1));
-        }
+    else if ((code === 403 || key === 'r' || key === 'R') && row && row.savedKey) {
+      if (state.deleteArmedKey !== row.savedKey) {
+        state.deleteArmedKey = row.savedKey;
+        setLoginStatus('再按一次红键，删除已保存记录 ' + row.name + '（只删电视上的记录，不影响服务器账号）');
+      } else {
+        state.deleteArmedKey = '';
+        removeAccount(row.savedKey);
+        renderAccountList();
+        setLoginStatus('已删除保存的记录 ' + row.name);
+        focusLogin(Math.min(loginFocus, loginElements().length - 1));
       }
       e.preventDefault();
     }
-    else if (isEnter && isAddRow) { startAddUser(); e.preventDefault(); }
-    else if (isEnter && acctIdx != null) {
-      var target = state.accounts[+acctIdx];
-      if (target) switchAccount(accountKeyOf(target));
-      e.preventDefault();
-    }
+    else if (isEnter && focused === $('connect-btn')) { connectHost(); e.preventDefault(); }
     else if (isEnter && focused === $('login-btn')) { login(); e.preventDefault(); }
+    else if (isEnter && focused === $('credential-back')) { showAccountManagement(state.hostServer); e.preventDefault(); }
+    else if (isEnter && row) { selectAccountRow(row); e.preventDefault(); }
+    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-adduser') != null) {
+      startAddUser(); e.preventDefault();
+    }
+    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-changehost') != null) {
+      showHostScreen(); e.preventDefault();
+    }
     else if (isEnter) { focusLogin(loginFocus + 1); e.preventDefault(); }
     return;
   }
@@ -2233,6 +2366,8 @@ function init() {
   registerKeys();
   document.addEventListener('keydown', onKey);
   $('login-btn').onclick = login;
+  $('connect-btn').onclick = connectHost;
+  $('credential-back').onclick = function () { showAccountManagement(state.hostServer); };
   applySubtitleStyle();
   ['tool-search','tool-sort','tool-filter','tool-refresh'].forEach(function (id, i) {
     $(id).onclick = function () { state.focusArea = 'toolbar'; state.toolbarIndex = i + 1; runToolbarAction(); };
@@ -2249,8 +2384,7 @@ function init() {
   } else {
     state.server = load('server') || '';
     $('server').value = serverDisplay(state.server);
-    $('username').value = load('username') || '';
-    showAccountPicker();
+    showHostScreen();
   }
   document.addEventListener('visibilitychange', function () {
     if (document.hidden && state.view === 'player' && state.playing && !state.playing.paused) togglePause();
@@ -2274,6 +2408,8 @@ window.__embyTizenLiteTest = {
   handleSocketMessage: handleSocketMessage,
   fetchNotifications: fetchNotifications,
   startAddUser: startAddUser,
+  connectHost: connectHost,
+  showAccountManagement: showAccountManagement,
   renderAccountList: renderAccountList,
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,

@@ -56,6 +56,11 @@ global.XMLHttpRequest = class {
         LocalTrailerCount: 1
       }
     ]};
+    else if (u.includes('/System/Info/Public')) data = { ServerName: 'HomeEmby', Version: '4.8.0' };
+    else if (u.includes('/Users/Public')) data = [
+      { Id: 'user1', Name: 'Oliver', HasPassword: false },
+      { Id: 'user7', Name: '家长', HasPassword: true }
+    ];
     else if (/\/Users\/user\d+$/.test(u.split('?')[0])) {
       const id = u.split('/').pop();
       data = { Id: id, HasPassword: id === 'user4',
@@ -250,10 +255,20 @@ setTimeout(() => {
   // User management: add-user row rendered, startAddUser prefills host.
   t.renderAccountList();
   assert(els['account-list'].innerHTML.includes('添加用户'), 'add user row shown');
-  assert(els['account-list'].innerHTML.includes('用户管理'), 'management title shown');
+  assert(els['account-list'].innerHTML.includes('更换主机'), 'account rows shown');
   t.startAddUser();
-  assert(els['username'].value === '' && els['server'].value.includes('192.168'),
-    'add user form prefilled with host');
+  assert(els['username'].value === '' && t.state.loginMode === 'credential',
+    'add user opens credential screen');
+  // Host connect -> account management screen with public users.
+  els['server'].value = '192.168.1.10:8096';
+  setTimeout(() => { t.connectHost(); }, 120);
+  setTimeout(() => {
+    assert(t.state.loginMode === 'accounts', 'connected host enters account management');
+    assert(els['host-line'].textContent.includes('HomeEmby'), 'host name shown');
+    assert(t.state.accountRows.some(r => r.name === '家长' && r.requires),
+      'public password user listed as requiring credential');
+    assert(els['account-list'].innerHTML.includes('更换主机'), 'change host row shown');
+  }, 200);
 
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);

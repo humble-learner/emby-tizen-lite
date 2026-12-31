@@ -108,3 +108,8 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .toast-hint { font-size:22px; margin-top:10px; color:#8fb3d9; }
 
 .add-user-row { border-style:dashed !important; }
+
+.avatar { display:inline-flex; align-items:center; justify-content:center; width:52px; height:52px;
+  border-radius:50%; background:#14532d; color:#bbf7d0; font-size:26px; font-weight:700; margin-right:18px; }
+#host-line { font-size:26px; margin:6px 0 18px; }
+#credential-back { margin-top:14px; }
