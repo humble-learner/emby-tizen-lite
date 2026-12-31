@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.5.2
+/* Emby Tizen Lite 0.5.3
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.5.2';
+var VERSION = '0.5.3';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -75,9 +75,20 @@ function fmtTime(ms) {
   return (h ? h + ':' + p(m) : m) + ':' + p(sec);
 }
 function normalizeServer(raw) {
+  // Login form only asks for IP:port (typing http:// on a TV is painful);
+  // a full URL is still accepted for https / reverse-proxy setups.
   var s = String(raw || '').replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
-  if (s && !/^https?:\/\//i.test(s)) s = 'http://' + s;
+  if (!s || s === '192.168.' || s === '192.168') return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  // Default Emby port when only an IP/host was typed.
+  if (/^https?:\/\/[^\/:]+$/i.test(s)) s += ':8096';
   return s;
+}
+function serverDisplay(server) {
+  // What the login form shows: bare IP:port for http, full URL for https.
+  var s = String(server || '');
+  if (/^http:\/\//i.test(s)) return s.replace(/^http:\/\//i, '');
+  return s || '192.168.';
 }
 function joinUrl(path) {
   if (!path) return '';
@@ -405,7 +416,7 @@ function refreshAccountFlags(a, callback) {
 }
 function promptAccountCredential(a) {
   state.pendingAccountKey = accountKeyOf(a);
-  $('server').value = a.server;
+  $('server').value = serverDisplay(a.server);
   $('username').value = a.username || a.userName || '';
   $('password').value = '';
   renderAccountList();
@@ -576,7 +587,7 @@ function login() {
   state.server = normalizeServer($('server').value);
   var user = $('username').value.replace(/^\s+|\s+$/g, '');
   var pass = $('password').value;
-  if (!state.server || !user) { setLoginStatus('请填写服务器地址和用户名'); return; }
+  if (!state.server || !user) { setLoginStatus('请填写服务器 IP:端口（如 192.168.1.10:8096）和用户名'); return; }
   setLoginStatus('正在登录…');
   state.token = '';
   api('POST', '/Users/AuthenticateByName', { Username: user, Pw: pass }, function (err, data) {
@@ -595,7 +606,7 @@ function logout() {
   // Back to the account picker; saved accounts stay for one-tap switching.
   // The current session remains valid until another account is chosen,
   // so Back from the picker returns to browsing.
-  $('server').value = state.server;
+  $('server').value = serverDisplay(state.server);
   $('username').value = '';
   $('password').value = '';
   setLoginStatus('');
@@ -1846,7 +1857,7 @@ function runSetting() {
     case 'switch': state.removeArmed = false; logout(); return;
     case 'adduser':
       state.removeArmed = false;
-      $('server').value = state.server; $('username').value = ''; $('password').value = '';
+      $('server').value = serverDisplay(state.server); $('username').value = ''; $('password').value = '';
       setLoginStatus('添加用户：填写服务器、用户名和密码后登录');
       showAccountPicker();
       focusLogin(state.accounts.length + 1);
@@ -2226,11 +2237,11 @@ function init() {
   var active = findAccount(state.accountKey) ||
     state.accounts.filter(function (a) { return a.token; })[0];
   if (active && active.token) {
-    $('server').value = active.server;
+    $('server').value = serverDisplay(active.server);
     switchAccount(accountKeyOf(active));
   } else {
     state.server = load('server') || '';
-    $('server').value = state.server;
+    $('server').value = serverDisplay(state.server);
     $('username').value = load('username') || '';
     showAccountPicker();
   }

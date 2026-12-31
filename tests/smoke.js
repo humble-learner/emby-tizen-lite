@@ -241,5 +241,11 @@ setTimeout(() => {
   const eyeToast = t.state.toasts.find(x => x.text === '时间到');
   assert(eyeToast && !eyeToast.timer, 'DisplayMessage sticky despite TimeoutMs');
   t.dismissTopToast();
+  // Server input: bare IP:port, default prefix/port, full URL still ok.
+  assert(t.normalizeServer('192.168.1.10:8096') === 'http://192.168.1.10:8096', 'ip:port normalized');
+  assert(t.normalizeServer('192.168.1.10') === 'http://192.168.1.10:8096', 'default port added');
+  assert(t.normalizeServer('192.168.') === '', 'bare prefix rejected');
+  assert(t.normalizeServer('https://example.com:8920') === 'https://example.com:8920', 'full url kept');
+
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);
