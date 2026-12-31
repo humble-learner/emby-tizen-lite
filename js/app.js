@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.5.1
+/* Emby Tizen Lite 0.5.2
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.5.1';
+var VERSION = '0.5.2';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -394,13 +394,13 @@ function recordUserFlags(a, user) {
   a.hasPin = !!user.HasConfiguredEasyPassword;
 }
 function refreshAccountFlags(a, callback) {
-  if (!a.token) { callback(a); return; }
+  if (!a.token) { callback(a, null); return; }
   var prevServer = state.server, prevToken = state.token;
   state.server = a.server; state.token = a.token;
   api('GET', '/Users/' + a.userId, null, function (err, user) {
     state.server = prevServer; state.token = prevToken;
     if (!err && user) { recordUserFlags(a, user); upsertAccount(a); }
-    callback(a);
+    callback(a, err);
   });
 }
 function promptAccountCredential(a) {
@@ -420,9 +420,9 @@ function switchAccount(key) {
     showView('browse'); renderGrid();
     return true; // already this user, unlocked
   }
-  refreshAccountFlags(a, function (acct) {
+  refreshAccountFlags(a, function (acct, refreshErr) {
     if (accountRequiresCredential(acct)) { promptAccountCredential(acct); return; }
-    if (!acct.token) {
+    if (!acct.token || (refreshErr && /HTTP 401/.test(refreshErr.message))) {
       // No password/PIN and no saved token: authenticate silently.
       state.server = acct.server; state.token = '';
       api('POST', '/Users/AuthenticateByName',
@@ -491,7 +491,7 @@ function showAccountPicker(status) {
  * until the user presses OK (or Back). Dismissing a server notification
  * marks it read on the server. */
 function showToast(title, text, level, timeoutMs, notificationId, notificationUserId) {
-  if (state.settings && state.settings.notifications === false && !notificationId && level !== 'error') return null;
+  if (state.settings && state.settings.notifications === false && level !== 'error') return null;
   var toast = { id: makeId(), title: title || '通知', text: text || '',
     level: level || 'info', notificationId: notificationId || null,
     notificationUserId: notificationUserId || null, timer: null };
@@ -512,7 +512,7 @@ function dismissToast(id, silent) {
   if (idx < 0) return false;
   var toast = state.toasts.splice(idx, 1)[0];
   if (toast.timer) clearTimeout(toast.timer);
-  if (toast.notificationId && (toast.notificationUserId || state.userId)) {
+  if (!silent && toast.notificationId && (toast.notificationUserId || state.userId)) {
     api('POST', '/Notifications/' + (toast.notificationUserId || state.userId) + '/Read',
       { Ids: [toast.notificationId] }, function () {});
   }
@@ -548,9 +548,12 @@ function notificationLevel(level) {
 }
 function showServerNotification(n) {
   if (!n || (n.Id && state.seenNotifications[n.Id])) return;
+  if (state.settings && state.settings.notifications === false) return;
   if (n.Id) state.seenNotifications[n.Id] = true;
+  // Wait for the remote OK key at every level: auto-dismissing would
+  // also mark the notification read on the server unseen.
   showToast(n.Name || '服务器通知', n.Description || '',
-    notificationLevel(n.Level), null, n.Id || null, n.UserId || state.userId);
+    notificationLevel(n.Level), 0, n.Id || null, n.UserId || state.userId);
 }
 function fetchNotifications() {
   if (!state.userId || !state.token) return;
@@ -563,7 +566,7 @@ function fetchNotifications() {
   });
 }
 function playbackFail(message) {
-  $('player-status').textContent = message + '。按确认键关闭提醒，返回键退出，信息键看诊断。';
+  $('player-status').textContent = message + '。按确认键关闭提醒，再按返回键退出，信息键看诊断。';
   showToast('无法播放', message, 'error', 0);
 }
 
@@ -1973,7 +1976,7 @@ function handleSocketMessage(msg) {
     if (name === 'DisplayMessage' && data.Arguments) {
       // e.g. WatchingEye time-limit warnings and admin messages.
       showToast(data.Arguments.Header || '服务器消息', data.Arguments.Text || '',
-        'warning', data.Arguments.TimeoutMs ? +data.Arguments.TimeoutMs : 0);
+        'warning', 0);
       showOsd();
     } else if (name === 'GoHome') { showView('browse'); openMenuItem(state.menu[0]); }
     else if (name === 'GoToSettings') openSettings();
@@ -2224,15 +2227,7 @@ function init() {
     state.accounts.filter(function (a) { return a.token; })[0];
   if (active && active.token) {
     $('server').value = active.server;
-    refreshAccountFlags(active, function (acct) {
-      if (accountRequiresCredential(acct)) {
-        showAccountPicker();
-        promptAccountCredential(acct);
-      } else {
-        applyAccount(acct);
-        enterBrowse();
-      }
-    });
+    switchAccount(accountKeyOf(active));
   } else {
     state.server = load('server') || '';
     $('server').value = state.server;

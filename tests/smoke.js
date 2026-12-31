@@ -220,5 +220,26 @@ setTimeout(() => {
   assert(e1 === e2 && !e1.timer, 'error toast deduped and sticky');
   t.dismissTopToast();
 
+
+  // 0.5.2: server notifications wait for OK at every level, the
+  // notifications-off setting also gates WebSocket notifications, and
+  // DisplayMessage (WatchingEye) ignores the server TimeoutMs.
+  t.handleSocketMessage({ MessageType: 'NotificationAdded', Data: {
+    Id: 'n-info', Name: '普通通知', Description: '等确认键', Level: 'Info' } });
+  const infoToast = t.state.toasts.find(x => x.notificationId === 'n-info');
+  assert(infoToast && !infoToast.timer, 'info server notification sticky until OK');
+  t.dismissTopToast();
+  t.state.settings.notifications = false;
+  t.handleSocketMessage({ MessageType: 'NotificationAdded', Data: {
+    Id: 'n-off', Name: '不应弹出', Description: '已关闭提醒', Level: 'Warning' } });
+  assert(!t.state.toasts.some(x => x.notificationId === 'n-off'),
+    'notifications off gates websocket notifications');
+  assert(!t.state.seenNotifications['n-off'], 'suppressed notification not marked seen');
+  t.state.settings.notifications = true;
+  t.handleSocketMessage({ MessageType: 'GeneralCommand', Data: { Name: 'DisplayMessage',
+    Arguments: { Header: 'WatchingEye', Text: '时间到', TimeoutMs: 3000 } } });
+  const eyeToast = t.state.toasts.find(x => x.text === '时间到');
+  assert(eyeToast && !eyeToast.timer, 'DisplayMessage sticky despite TimeoutMs');
+  t.dismissTopToast();
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);
