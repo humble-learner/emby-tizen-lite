@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.2
+/* Emby Tizen Lite 0.10.3
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.2';
+var VERSION = '0.10.3';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1607,7 +1607,7 @@ function sourceIsDolbyVision(source) {
   var v = source ? streamsOf(source, 'video')[0] : null;
   if (!v) return false;
   var tag = lower([v.VideoRangeType, v.VideoRange, v.ExtendedVideoType,
-    v.ExtendedVideoSubType, v.Profile].join(' '));
+    v.ExtendedVideoSubType, v.Profile, v.DisplayTitle, v.Title].join(' '));
   return tag.indexOf('dovi') >= 0 || tag.indexOf('dolby') >= 0;
 }
 function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
@@ -1681,7 +1681,8 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
       '音轨：' + (audio ? audio.Codec + ' ' + (audio.Channels || '') + 'ch' : '?') + '\n' +
       '播放方式：' + method + (reasons ? '（' + reasons + '）' : '') + '\n' +
       'SupportsDirectStream：' + !!source.SupportsDirectStream + '　SupportsTranscoding：' + !!source.SupportsTranscoding + '\n' +
-      '模式：' + state.playMode + (forceTranscodeRetry ? ' + 自动转码重试' : '');
+      '模式：' + state.playMode + (forceTranscodeRetry ? ' + 自动转码重试' : '') +
+      '　杜比视界：' + (isDV ? '是（强制转码）' : '否');
     $('diagnostics').textContent = state.diagnostics;
     state.playing = {
       item: item, source: source, url: url, method: method,

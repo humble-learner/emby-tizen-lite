@@ -287,6 +287,8 @@ setTimeout(() => {
     VideoRangeType:'DOVIWithHDR10' }] }), 'DV source detected');
   assert(!t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
     VideoRangeType:'HDR10' }] }), 'HDR10 not DV');
+  assert(t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
+    DisplayTitle:'4K Dolby Vision HEVC' }] }), 'DV detected from DisplayTitle');
 
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
   }, 600);
