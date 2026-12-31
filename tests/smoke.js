@@ -105,14 +105,12 @@ const t = window.__embyTizenLiteTest;
 setTimeout(() => {
   // Menu + home aggregation happened through the fake API.
   assert(requests.some(r => r.includes('/Views')), 'views loaded');
-  assert(requests.some(r => r.includes('/Items/Resume')), 'resume loaded');
-  assert(requests.some(r => r.includes('/Shows/NextUp')), 'next up loaded');
-  assert(requests.some(r => r.includes('/Items/Latest')), 'latest loaded');
+  assert(!requests.some(r => r.includes('/Items/Resume')), 'home does not dump all videos');
   assert(requests.some(r => r.includes('/Sessions/Capabilities/Full')), 'capabilities announced');
   assert(els['content-title'].textContent === '首页', 'home shown');
-  assert(els['grid'].innerHTML.includes('Resume Movie'), 'home has resume item');
-  assert(els['grid'].innerHTML.includes('Next Episode'), 'home has next-up item');
-  assert(els['grid'].innerHTML.includes('♥ 收藏'), 'favorite badge rendered');
+  assert(t.state.items.every(i => i.Type === 'LibraryView'), 'home shows library folders');
+  assert(els['grid'].innerHTML.includes('电影') && els['grid'].innerHTML.includes('音乐'),
+    'home folders grouped by category');
   assert(els['menu'].innerHTML.includes('搜索'), 'search in menu');
   assert(els['menu'].innerHTML.includes('直播电视') || requests.length > 0, 'live tv present in full menu');
 

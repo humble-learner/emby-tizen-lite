@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.8.1
+/* Emby Tizen Lite 0.9.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.8.1';
+var VERSION = '0.9.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -953,37 +953,31 @@ function openMenuItem(m, keepFocus) {
   if (generic) loadQuery(m.Name, genericItemsPath(generic), { title:m.Name, generic:generic, menu:m }, keepFocus);
   else loadQuery(m.Name, path, { title:m.Name, path:path, menu:m }, keepFocus);
 }
+function libraryCategory(v) {
+  var map = { movies:'电影', tvshows:'剧集', music:'音乐', photos:'照片',
+    homevideos:'家庭视频', boxsets:'合集', playlists:'播放列表',
+    livetv:'直播电视', books:'图书', mixed:'媒体库' };
+  return map[lower(v.CollectionType || '')] || '媒体库';
+}
 function loadHome(keepFocus) {
   state.currentTitle = '首页';
   state.currentQuery = { title:'首页', menu: state.menu[0] };
   $('content-title').textContent = '首页';
-  $('content-status').textContent = '加载中…';
-  var sections = [
-    ['继续观看', '/Users/' + state.userId + '/Items/Resume?Limit=18&MediaTypes=Video&' + ITEM_FIELDS],
-    ['下一集', '/Shows/NextUp?UserId=' + state.userId + '&Limit=18&' + ITEM_FIELDS],
-    ['最新添加', '/Users/' + state.userId + '/Items/Latest?Limit=24&' + ITEM_FIELDS]
-  ];
-  var merged = [], seen = {}, done = 0, bySection = [[], [], []];
-  sections.forEach(function (sec, secIndex) {
-    api('GET', sec[1], null, function (err, data) {
-      if (!err) {
-        (Array.isArray(data) ? data : (data.Items || [])).forEach(function (item) {
-          if (seen[item.Id]) return;
-          seen[item.Id] = true;
-          item._section = sec[0];
-          bySection[secIndex].push(item);
-        });
-      }
-      if (++done === sections.length) {
-        bySection.forEach(function (list) { merged = merged.concat(list); });
-        state.items = merged;
-        state.gridIndex = 0;
-        if (!keepFocus) state.focusArea = 'grid';
-        $('content-status').textContent = merged.length ? '继续观看 · 下一集 · 最新添加' : '暂无内容，去媒体库看看吧';
-        renderGrid();
-      }
-    });
+  var order = ['movies','tvshows','music','photos','homevideos','boxsets','playlists','livetv','books'];
+  var libs = (state.libraries || []).slice().sort(function (a, b) {
+    var ia = order.indexOf(lower(a.CollectionType || ''));
+    var ib = order.indexOf(lower(b.CollectionType || ''));
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
+  state.items = libs.map(function (v) {
+    return { Id:v.Id, Name:v.Name, Type:'LibraryView', CollectionType:v.CollectionType,
+      ImageTags:v.ImageTags, _section: libraryCategory(v) };
+  });
+  state.gridIndex = 0;
+  if (!keepFocus) state.focusArea = 'grid';
+  $('content-status').textContent = state.items.length
+    ? '该用户的媒体库文件夹（按类别展示）' : '该用户暂无媒体库';
+  renderGrid();
 }
 function openLibrary(m) {
   var type = lower(m.CollectionType);
@@ -1165,7 +1159,11 @@ function activateItem(item) {
 }
 function browseBack() {
   var prev = state.browseStack.pop();
-  if (!prev) return false;
+  if (!prev) {
+    if (state.currentTitle !== '首页') { openMenuItem(state.menu[0]); return true; }
+    logout(); // back to account selection for this host
+    return true;
+  }
   state.currentTitle = prev.title;
   state.items = prev.items;
   state.gridIndex = prev.gridIndex || 0;
@@ -2271,10 +2269,8 @@ function onKey(e) {
     var row = rowIdx != null ? state.accountRows[+rowIdx] : null;
     if (isBack) {
       if (state.loginMode === 'credential') { showAccountManagement(state.hostServer); }
-      else if (state.loginMode === 'accounts' && state.token && state.hostServer === state.server) {
-        showView('browse'); renderGrid();
-      } else if (state.loginMode === 'accounts') { showHostScreen(); }
-      else if (state.token && state.userId) { showView('browse'); renderGrid(); }
+      else if (state.loginMode === 'accounts') { showHostScreen(); }
+      else if (state.hostServer) { showAccountManagement(state.hostServer); }
       e.preventDefault();
     }
     else if (code === 40) { state.deleteArmedKey = ''; focusLogin(loginFocus + 1); e.preventDefault(); }
