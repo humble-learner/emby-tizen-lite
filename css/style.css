@@ -115,8 +115,9 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 #credential-back { margin-top:14px; }
 
 .host-row { display:flex; gap:20px; }
-.host-row .host-ip { flex:1; }
-.host-row .host-port { width:200px; }
+.host-row .host-ip { flex:1 1 auto; min-width:0; }
+.host-row .host-port { flex:0 0 220px; width:220px; }
+.host-row input { box-sizing:border-box; }
 #sidebar { background:linear-gradient(180deg,#0d1626,#070d16); }
 .brand { font-size:46px; }
 #user-line { padding:14px 18px; background:rgba(82,181,75,.12); border-radius:12px; white-space:pre-line; }
