@@ -265,7 +265,12 @@ setTimeout(() => {
     assert(els['host-line'].textContent.includes('HomeEmby'), 'host name shown');
     assert(t.state.accountRows.some(r => r.name === '家长' && r.requires),
       'public password user listed as requiring credential');
-    assert(els['account-list'].innerHTML.includes('更换主机'), 'change host row shown');
+    assert(els['account-list'].innerHTML.includes('更换主机'), 'change host card shown');
+    assert(els['account-list'].innerHTML.includes('user-card'), 'users shown as cards');
+    t.recordHost('http://192.168.1.10:8096', 'HomeEmby');
+    t.renderHostCards();
+    assert(document.getElementById('host-list').innerHTML.includes('host-card') &&
+      document.getElementById('host-list').innerHTML.includes('HomeEmby'), 'saved host card shown');
   }, 200);
 
   // Dolby Vision: excluded from HEVC copy profile, detected on source.

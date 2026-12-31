@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.9.2
+/* Emby Tizen Lite 0.10.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.9.2';
+var VERSION = '0.10.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -16,7 +16,7 @@ var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','h
 var state = {
   view: 'login',
   server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '', loginMode: 'host', hostServer: '', hostName: '',
-  publicUsers: [], accountRows: [], credentialManual: false, searchOpen: false,
+  publicUsers: [], accountRows: [], hosts: [], credentialManual: false, searchOpen: false,
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -358,6 +358,50 @@ function loadAccounts() {
   saveAccounts();
   return state.accounts;
 }
+function loadHosts() {
+  try { state.hosts = JSON.parse(load('hosts') || '[]') || []; }
+  catch (e) { state.hosts = []; }
+  // Seed from saved accounts so existing hosts appear as cards too.
+  state.accounts.forEach(function (a) {
+    if (!state.hosts.some(function (h) { return h.server === a.server; })) {
+      state.hosts.push({ server: a.server, name: '', lastUsed: a.lastUsed || 0 });
+    }
+  });
+  state.hosts.sort(function (a, b) { return (b.lastUsed || 0) - (a.lastUsed || 0); });
+}
+function recordHost(server, name) {
+  if (!server) return;
+  var found = null;
+  state.hosts.forEach(function (h) { if (h.server === server) found = h; });
+  if (found) { if (name) found.name = name; found.lastUsed = Date.now(); }
+  else state.hosts.unshift({ server: server, name: name || '', lastUsed: Date.now() });
+  state.hosts.sort(function (a, b) { return (b.lastUsed || 0) - (a.lastUsed || 0); });
+  save('hosts', JSON.stringify(state.hosts));
+}
+function renderHostCards() {
+  var el = $('host-list');
+  if (!el) return;
+  el.innerHTML = state.hosts.map(function (h, i) {
+    return '<button class="host-card" data-host="' + i + '">' +
+      '<span class="host-icon">▣</span>' +
+      '<span class="card-name">' + esc(h.name || 'Emby 主机') + '</span>' +
+      '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button>';
+  }).join('');
+  var nodes = el.children;
+  for (var i = 0; i < nodes.length; i++) (function (node) {
+    if (node.getAttribute && node.getAttribute('data-host') != null) {
+      node.onclick = function () {
+        var h = state.hosts[+node.getAttribute('data-host')];
+        if (!h) return;
+        var disp = serverDisplay(h.server);
+        var m = disp.match(/^([^:\/]+):(\d+)$/);
+        $('server').value = m ? m[1] : disp;
+        $('port').value = m ? m[2] : '8096';
+        connectHost();
+      };
+    }
+  })(nodes[i]);
+}
 function saveAccounts() {
   save('accounts', JSON.stringify(state.accounts));
   save('activeAccount', state.accountKey || null);
@@ -517,6 +561,7 @@ function connectHost() {
     if (err) { setLoginStatus('连接主机失败：' + err.message + '，请检查 IP:端口'); return; }
     state.hostServer = server;
     state.hostName = (info && info.ServerName) || '';
+    recordHost(server, state.hostName);
     showAccountManagement(server);
   });
 }
@@ -564,16 +609,17 @@ function renderAccountList() {
   var el = $('account-list');
   if (!el) return;
   state.accountRows = buildAccountRows();
-  el.innerHTML = state.accountRows.map(function (r, i) {
-    return '<button class="account-row" data-row="' + i + '">' +
-      '<span class="avatar">' + esc((r.name || '?').charAt(0).toUpperCase()) + '</span>' +
-      '<span>' + esc(r.name) + (r.current ? '（当前）' : '') +
-      (r.expired ? '（已过期）' : '') + (r.requires ? '（需密码/PIN）' : '') + '</span>' +
-      '<span class="muted small">' + (r.savedKey ? '已保存' : '') + '</span></button>';
+  el.innerHTML = '<div class="card-grid">' + state.accountRows.map(function (r, i) {
+    return '<button class="user-card" data-row="' + i + '">' +
+      '<span class="avatar big">' + esc((r.name || '?').charAt(0).toUpperCase()) + '</span>' +
+      '<span class="card-name">' + esc(r.name) + '</span>' +
+      '<span class="muted small">' + (r.current ? '当前用户' :
+        r.requires ? '需密码/PIN' : r.expired ? '已过期' : '直接进入') + '</span></button>';
   }).join('') +
-    '<button class="account-row" data-changehost="1"><span>更换主机</span>' +
-    '<span class="muted small">' + esc(serverDisplay(state.hostServer)) + '</span></button>';
-  var nodes = el.children;
+    '<button class="user-card" data-changehost="1"><span class="avatar big">⇄</span>' +
+    '<span class="card-name">更换主机</span>' +
+    '<span class="muted small">' + esc(serverDisplay(state.hostServer)) + '</span></button></div>';
+  var nodes = el.querySelectorAll ? el.querySelectorAll('button') : el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
     if (!node.getAttribute) return;
     if (node.getAttribute('data-row') != null) {
@@ -622,6 +668,7 @@ function showHostScreen() {
   var m = disp.match(/^([^:\/]+):(\d+)$/);
   $('server').value = m ? m[1] : disp;
   $('port').value = m ? m[2] : '8096';
+  renderHostCards();
   setLoginMode('host');
   setLoginStatus('');
   focusLogin(0);
@@ -2208,7 +2255,15 @@ function skipIntro() {
 /* ---------------- Remote / keyboard ---------------- */
 var loginFocus = 0;
 function loginElements() {
-  if (state.loginMode === 'host') return [$('server'), $('port'), $('connect-btn')];
+  if (state.loginMode === 'host') {
+    var hostEls = [];
+    var hl = $('host-list');
+    if (hl && hl.querySelectorAll) {
+      var cards = hl.querySelectorAll('button');
+      for (var hi = 0; hi < cards.length; hi++) hostEls.push(cards[hi]);
+    }
+    return hostEls.concat([$('server'), $('port'), $('connect-btn')]);
+  }
   if (state.loginMode === 'credential') {
     return state.credentialManual
       ? [$('username'), $('password'), $('login-btn'), $('credential-back')]
@@ -2216,9 +2271,10 @@ function loginElements() {
   }
   var els = [];
   var list = $('account-list');
-  if (list && list.children) {
-    for (var i = 0; i < list.children.length; i++) {
-      var n = list.children[i];
+  var nodes = list && list.querySelectorAll ? list.querySelectorAll('button') : (list ? list.children : []);
+  if (nodes) {
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
       if (n.getAttribute && (n.getAttribute('data-row') != null ||
           n.getAttribute('data-adduser') != null ||
           n.getAttribute('data-changehost') != null)) els.push(n);
@@ -2232,9 +2288,9 @@ function focusLogin(idx) {
   loginFocus = Math.max(0, Math.min(els.length - 1, idx));
   els.forEach(function (el, i) {
     var base = (el.id === 'login-btn' || el.id === 'connect-btn') ? 'primary' :
+      (el.getAttribute && el.getAttribute('data-host') != null) ? 'host-card' :
       (el.getAttribute && (el.getAttribute('data-row') != null ||
-        el.getAttribute('data-adduser') != null ||
-        el.getAttribute('data-changehost') != null)) ? 'account-row' : '';
+        el.getAttribute('data-changehost') != null)) ? 'user-card' : '';
     el.className = base + (i === loginFocus ? ' focused' : '');
   });
   if (els[loginFocus].focus) els[loginFocus].focus();
@@ -2290,8 +2346,21 @@ function onKey(e) {
       else if (state.hostServer) { showAccountManagement(state.hostServer); }
       e.preventDefault();
     }
-    else if (code === 40) { state.deleteArmedKey = ''; focusLogin(loginFocus + 1); e.preventDefault(); }
-    else if (code === 38) { state.deleteArmedKey = ''; focusLogin(loginFocus - 1); e.preventDefault(); }
+    else if (code === 40) { focusLogin(loginFocus + (state.loginMode === 'credential' ? 1 : 3)); e.preventDefault(); }
+    else if (code === 38) { focusLogin(loginFocus - (state.loginMode === 'credential' ? 1 : 3)); e.preventDefault(); }
+    else if (code === 39 && state.loginMode !== 'credential') { focusLogin(loginFocus + 1); e.preventDefault(); }
+    else if (code === 37 && state.loginMode !== 'credential') { focusLogin(loginFocus - 1); e.preventDefault(); }
+    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
+      var host = state.hosts[+focused.getAttribute('data-host')];
+      if (host) {
+        var hd = serverDisplay(host.server);
+        var hm = hd.match(/^([^:\/]+):(\d+)$/);
+        $('server').value = hm ? hm[1] : hd;
+        $('port').value = hm ? hm[2] : '8096';
+        connectHost();
+      }
+      e.preventDefault();
+    }
     else if (isEnter && focused === $('connect-btn')) { connectHost(); e.preventDefault(); }
     else if (isEnter && focused === $('login-btn')) { login(); e.preventDefault(); }
     else if (isEnter && focused === $('credential-back')) { showAccountManagement(state.hostServer); e.preventDefault(); }
@@ -2400,6 +2469,7 @@ function init() {
     if ((e.keyCode || e.which) === 13) { doSearch(); e.preventDefault(); e.stopPropagation(); }
   };
   loadAccounts();
+  loadHosts();
   var active = findAccount(state.accountKey) ||
     state.accounts.filter(function (a) { return a.token; })[0];
   if (active && active.token) {
@@ -2434,6 +2504,8 @@ window.__embyTizenLiteTest = {
   startAddUser: startAddUser,
   connectHost: connectHost,
   showAccountManagement: showAccountManagement,
+  recordHost: recordHost,
+  renderHostCards: renderHostCards,
   renderAccountList: renderAccountList,
   sourceIsDolbyVision: sourceIsDolbyVision,
   loadAccounts: loadAccounts,
