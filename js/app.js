@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.4
+/* Emby Tizen Lite 0.10.5
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.4';
+var VERSION = '0.10.5';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -162,7 +162,7 @@ function showView(name) {
 }
 
 /* ---------------- Device profile: the MKV fix ---------------- */
-function deviceProfile() {
+function deviceProfile(forceH264Transcode) {
   return {
     Name: 'Emby Tizen Lite (Samsung AVPlay)',
     MaxStreamingBitrate: state.settings.maxBitrate,
@@ -209,7 +209,7 @@ function deviceProfile() {
         // HEVC encoding cannot run in real time, while HEVC sources still
         // stream-copy untouched when only audio/container needs fixing.
         Container: 'ts', Type: 'Video', Protocol: 'hls', Context: 'Streaming',
-        VideoCodec: 'h264,hevc', AudioCodec: 'eac3,ac3,aac',
+        VideoCodec: forceH264Transcode ? 'h264' : 'h264,hevc', AudioCodec: 'eac3,ac3,aac',
         MaxAudioChannels: '6', MinSegments: 1, SegmentLength: 6,
         BreakOnNonKeyFrames: true
       },
@@ -1618,12 +1618,12 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
   var isDV = sourceIsDolbyVision(state.detailSource);
   var body = {
     UserId: state.userId,
-    DeviceProfile: deviceProfile(),
+    DeviceProfile: deviceProfile(isDV),
     StartTimeTicks: startTicks,
-    EnableDirectPlay: !forced,
-    EnableDirectStream: !forced,
+    EnableDirectPlay: !forced && !isDV,
+    EnableDirectStream: !forced && !isDV,
     EnableTranscoding: state.playMode !== 'direct' || forced,
-    AllowVideoStreamCopy: !isDV, // Samsung cannot decode Dolby Vision; force H.264 transcode
+    AllowVideoStreamCopy: true, // DV forced to H.264 via transcoding profile above
     AllowAudioStreamCopy: true,
     AutoOpenLiveStream: true,
     MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
