@@ -154,7 +154,7 @@ setTimeout(() => {
 
   // Settings rows cover playback/subtitle/autoplay/server.
   const rows = t.settingsRows().map(r => r.id);
-  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'notifications', 'serverinfo', 'switch', 'adduser', 'removeuser']
+  ['bitrate', 'mode', 'subsize', 'autoplay', 'intro', 'notifications', 'serverinfo', 'usermgmt']
     .forEach(id => assert(rows.includes(id), 'setting row ' + id));
 
   // Multi-user: legacy single login migrated, add/switch/remove accounts.
@@ -246,6 +246,14 @@ setTimeout(() => {
   assert(t.normalizeServer('192.168.1.10') === 'http://192.168.1.10:8096', 'default port added');
   assert(t.normalizeServer('192.168.') === '', 'bare prefix rejected');
   assert(t.normalizeServer('https://example.com:8920') === 'https://example.com:8920', 'full url kept');
+
+  // User management: add-user row rendered, startAddUser prefills host.
+  t.renderAccountList();
+  assert(els['account-list'].innerHTML.includes('添加用户'), 'add user row shown');
+  assert(els['account-list'].innerHTML.includes('用户管理'), 'management title shown');
+  t.startAddUser();
+  assert(els['username'].value === '' && els['server'].value.includes('192.168'),
+    'add user form prefilled with host');
 
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
 }, 100);

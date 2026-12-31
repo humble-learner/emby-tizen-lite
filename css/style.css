@@ -106,3 +106,5 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .toast-title { font-size:34px; font-weight:700; }
 .toast-text { font-size:28px; line-height:1.5; margin-top:8px; color:#dbe7f3; white-space:pre-wrap; }
 .toast-hint { font-size:22px; margin-top:10px; color:#8fb3d9; }
+
+.add-user-row { border-style:dashed !important; }

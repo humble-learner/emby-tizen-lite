@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.5.3
+/* Emby Tizen Lite 0.6.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,14 +8,14 @@
 (function () {
 'use strict';
 
-var VERSION = '0.5.3';
+var VERSION = '0.6.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
 
 var state = {
   view: 'login',
-  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '',
+  server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '',
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -467,15 +467,16 @@ function removeAccount(key) {
 function renderAccountList() {
   var el = $('account-list');
   if (!el) return;
-  if (!state.accounts.length) { el.innerHTML = ''; return; }
-  el.innerHTML = '<p class="muted account-title">已保存用户（确认键切换，红键删除）</p>' +
+  el.innerHTML = '<p class="muted account-title">用户管理（确认键切换，红键删除）</p>' +
     state.accounts.map(function (a, i) {
       var active = accountKeyOf(a) === state.accountKey;
       return '<button class="account-row" data-account="' + i + '">' +
         '<span>' + esc(a.userName || a.username) + (active ? '（当前）' : '') +
         (a.token ? '' : '（已过期）') + (accountRequiresCredential(a) ? '（需密码/PIN）' : '') + '</span>' +
-        '<span class="muted small">' + esc(a.server) + '</span></button>';
-    }).join('');
+        '<span class="muted small">' + esc(serverDisplay(a.server)) + '</span></button>';
+    }).join('') +
+    '<button class="account-row add-user-row" data-adduser="1"><span>＋ 添加用户</span>' +
+    '<span class="muted small">新用户或新服务器</span></button>';
   var nodes = el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
     if (node.getAttribute && node.getAttribute('data-account') != null) {
@@ -483,10 +484,25 @@ function renderAccountList() {
         var a = state.accounts[+node.getAttribute('data-account')];
         if (a) switchAccount(accountKeyOf(a));
       };
+    } else if (node.getAttribute && node.getAttribute('data-adduser') != null) {
+      node.onclick = function () { startAddUser(); };
     }
   })(nodes[i]);
 }
+function startAddUser() {
+  state.deleteArmedKey = '';
+  $('server').value = serverDisplay(state.server);
+  $('username').value = '';
+  $('password').value = '';
+  renderAccountList();
+  showView('login');
+  setLoginStatus('添加用户：确认服务器 IP:端口，输入用户名和密码后登录');
+  focusLogin(state.accounts.length + 2);
+}
 function showAccountPicker(status) {
+  state.deleteArmedKey = '';
+  var title = $('login-title');
+  if (title) title.innerHTML = state.token ? '用户<span>管理</span>' : 'Emby <span>Tizen Lite</span>';
   renderAccountList();
   showView('login');
   if (status) setLoginStatus(status);
@@ -655,7 +671,7 @@ function loadMenu() {
       return { Id: v.Id, Name: v.Name, Kind: 'library', CollectionType: v.CollectionType };
     })).concat([
       { Id: '__settings', Name: '设置', Kind: 'settings' },
-      { Id: '__logout', Name: '切换用户', Kind: 'logout' }
+      { Id: '__logout', Name: '用户管理', Kind: 'logout' }
     ]);
     state.menuIndex = 0;
     renderMenu();
@@ -1796,9 +1812,7 @@ function settingsRows() {
     { id:'server', label:'服务器', value: state.server },
     { id:'user', label:'当前用户', value: state.userName },
     { id:'serverinfo', label:'服务器信息', value: state.serverInfo || '确认键获取' },
-    { id:'switch', label:'切换用户（已保存 ' + state.accounts.length + ' 个）', value: '确认键选择' },
-    { id:'adduser', label:'添加用户 / 服务器', value: '' },
-    { id:'removeuser', label:'删除当前用户', value: state.removeArmed ? '再按确认删除' : '' },
+    { id:'usermgmt', label:'用户管理（已保存 ' + state.accounts.length + ' 个）', value: '切换 / 添加 / 删除' },
     { id:'back', label:'返回', value: '' }
   ];
 }
@@ -1854,26 +1868,7 @@ function runSetting() {
         renderSettings();
       });
       return;
-    case 'switch': state.removeArmed = false; logout(); return;
-    case 'adduser':
-      state.removeArmed = false;
-      $('server').value = serverDisplay(state.server); $('username').value = ''; $('password').value = '';
-      setLoginStatus('添加用户：填写服务器、用户名和密码后登录');
-      showAccountPicker();
-      focusLogin(state.accounts.length + 1);
-      return;
-    case 'removeuser':
-      if (!state.removeArmed) {
-        state.removeArmed = true;
-        $('settings-status').textContent = '再按一次确认键，删除已保存用户 ' + state.userName + '（不影响服务器上的账号）';
-        renderSettings();
-        return;
-      }
-      state.removeArmed = false;
-      removeAccount(state.accountKey);
-      if (state.accounts.length && state.accounts[0].token) switchAccount(accountKeyOf(state.accounts[0]));
-      else showAccountPicker('用户已删除，请选择或添加用户');
-      return;
+    case 'usermgmt': logout(); return;
     case 'back': showView('browse'); renderGrid(); return;
     default: return;
   }
@@ -2062,7 +2057,7 @@ function loginElements() {
   if (list && list.children) {
     for (var i = 0; i < list.children.length; i++) {
       var n = list.children[i];
-      if (n.getAttribute && n.getAttribute('data-account') != null) els.push(n);
+      if (n.getAttribute && (n.getAttribute('data-account') != null || n.getAttribute('data-adduser') != null)) els.push(n);
     }
   }
   return els.concat([$('server'), $('username'), $('password'), $('login-btn')]);
@@ -2121,19 +2116,31 @@ function onKey(e) {
     var els = loginElements();
     var focused = els[loginFocus];
     var acctIdx = focused && focused.getAttribute ? focused.getAttribute('data-account') : null;
+    var isAddRow = focused && focused.getAttribute && focused.getAttribute('data-adduser') != null;
     if (isBack && state.token && state.userId) { showView('browse'); renderGrid(); e.preventDefault(); }
-    else if (code === 40) { focusLogin(loginFocus + 1); e.preventDefault(); }
-    else if (code === 38) { focusLogin(loginFocus - 1); e.preventDefault(); }
+    else if (code === 40) { state.deleteArmedKey = ''; focusLogin(loginFocus + 1); e.preventDefault(); }
+    else if (code === 38) { state.deleteArmedKey = ''; focusLogin(loginFocus - 1); e.preventDefault(); }
     else if ((code === 403 || key === 'r' || key === 'R') && acctIdx != null) {
       var victim = state.accounts[+acctIdx];
       if (victim) {
-        removeAccount(accountKeyOf(victim));
-        renderAccountList();
-        setLoginStatus('已删除保存的用户 ' + (victim.userName || victim.username));
-        focusLogin(Math.min(loginFocus, loginElements().length - 1));
+        var vKey = accountKeyOf(victim);
+        if (state.deleteArmedKey !== vKey) {
+          state.deleteArmedKey = vKey;
+          setLoginStatus('再按一次红键，删除已保存用户 ' + (victim.userName || victim.username) +
+            '（只删电视上的记录，不影响服务器账号）');
+        } else {
+          state.deleteArmedKey = '';
+          var wasCurrent = vKey === state.accountKey;
+          removeAccount(vKey);
+          renderAccountList();
+          setLoginStatus('已删除保存的用户 ' + (victim.userName || victim.username) +
+            (wasCurrent ? '，请选择其他用户或添加用户' : ''));
+          focusLogin(Math.min(loginFocus, loginElements().length - 1));
+        }
       }
       e.preventDefault();
     }
+    else if (isEnter && isAddRow) { startAddUser(); e.preventDefault(); }
     else if (isEnter && acctIdx != null) {
       var target = state.accounts[+acctIdx];
       if (target) switchAccount(accountKeyOf(target));
@@ -2266,6 +2273,8 @@ window.__embyTizenLiteTest = {
   dismissTopToast: dismissTopToast,
   handleSocketMessage: handleSocketMessage,
   fetchNotifications: fetchNotifications,
+  startAddUser: startAddUser,
+  renderAccountList: renderAccountList,
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,
   switchAccount: switchAccount,

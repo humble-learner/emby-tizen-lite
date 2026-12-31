@@ -15,7 +15,7 @@
   <div id="toasts" class="hidden"></div>
   <section id="login-view" class="view">
     <div class="login-card">
-      <h1>Emby <span>Tizen Lite</span></h1>
+      <h1 id="login-title">Emby <span>Tizen Lite</span></h1>
       <p class="muted">为三星电视 MKV 播放做的轻量客户端。兼容的直接播，不兼容的音轨/字幕自动让服务器转码。</p>
       <div id="account-list"></div>
       <label>服务器 IP:端口<input id="server" type="text" value="192.168." placeholder="192.168.1.10:8096" autocomplete="off"></label>
@@ -23,7 +23,7 @@
       <label>密码<input id="password" type="password" autocomplete="off"></label>
       <button id="login-btn" class="primary">登录</button>
       <p id="login-status" class="status"></p>
-      <p class="hint">遥控器：方向键移动，确认键选择/切换用户，红键删除已保存用户。密码只用于登录，不保存；只保存服务器 IP:端口和登录令牌，可保存多个用户。</p>
+      <p class="hint">遥控器：方向键移动，确认键切换用户或添加用户，红键删除（按两次确认）。密码只用于登录，不保存；只保存服务器 IP:端口和登录令牌，可保存多个用户。</p>
     </div>
   </section>
 
