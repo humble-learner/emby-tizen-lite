@@ -143,3 +143,5 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .host-icon { font-size:64px; color:#52b54b; line-height:1; }
 .avatar.big { width:96px; height:96px; font-size:48px; margin:0; }
 .card-name { font-size:32px; font-weight:700; word-break:break-all; }
+
+.avatar-img { width:96px; height:96px; border-radius:50%; object-fit:cover; background:#16263a; }

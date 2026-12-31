@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.1
+/* Emby Tizen Lite 0.10.2
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.1';
+var VERSION = '0.10.2';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -16,7 +16,7 @@ var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','h
 var state = {
   view: 'login',
   server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '', loginMode: 'host', hostServer: '', hostName: '',
-  publicUsers: [], accountRows: [], hosts: [], credentialManual: false, searchOpen: false,
+  publicUsers: [], accountRows: [], hosts: [], deleteHostArmed: -1, credentialManual: false, searchOpen: false,
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -448,6 +448,7 @@ function recordUserFlags(a, user) {
   if (!user) return;
   a.hasPassword = !!(user.HasConfiguredPassword || user.HasPassword);
   a.hasPin = !!user.HasConfiguredEasyPassword;
+  if (user.PrimaryImageTag) a.imageTag = user.PrimaryImageTag;
 }
 function refreshAccountFlags(a, callback) {
   if (!a.token) { callback(a, null); return; }
@@ -526,7 +527,7 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '输入主机 IP（已预填 192.168. 前缀），端口默认 8096，可改；确认键连接主机。'
+    ? '主机卡片确认键连接，红键删除（至少保留一个）；下方添加主机，端口默认 8096。'
     : mode === 'accounts'
     ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
@@ -589,7 +590,8 @@ function buildAccountRows() {
       if (a.server === state.hostServer && a.userId === u.Id) saved = a;
     });
     seen[u.Id] = true;
-    rows.push({ name: u.Name, userId: u.Id, savedKey: saved ? accountKeyOf(saved) : '',
+    rows.push({ name: u.Name, userId: u.Id, imageTag: u.PrimaryImageTag || (saved && saved.imageTag) || '',
+      token: saved ? saved.token : '', savedKey: saved ? accountKeyOf(saved) : '',
       requires: !!(u.HasPassword || u.HasConfiguredPassword || u.HasConfiguredEasyPassword),
       current: saved && accountKeyOf(saved) === state.accountKey,
       expired: saved && !saved.token });
@@ -598,6 +600,7 @@ function buildAccountRows() {
   state.accounts.forEach(function (a) {
     if (a.server === state.hostServer && !seen[a.userId]) {
       rows.push({ name: a.userName || a.username, userId: a.userId,
+        imageTag: a.imageTag || '', token: a.token || '',
         savedKey: accountKeyOf(a), requires: accountRequiresCredential(a),
         current: accountKeyOf(a) === state.accountKey, expired: !a.token });
     }
@@ -610,7 +613,11 @@ function renderAccountList() {
   state.accountRows = buildAccountRows();
   el.innerHTML = '<div class="card-grid">' + state.accountRows.map(function (r, i) {
     return '<button class="user-card" data-row="' + i + '">' +
-      '<span class="avatar big">' + esc((r.name || '?').charAt(0).toUpperCase()) + '</span>' +
+      (r.imageTag
+        ? '<img class="avatar-img" src="' + esc(state.hostServer + '/Users/' + r.userId +
+            '/Images/Primary?tag=' + encodeURIComponent(r.imageTag) +
+            (r.token ? '&api_key=' + encodeURIComponent(r.token) : '')) + '">'
+        : '<span class="avatar big">' + esc((r.name || '?').charAt(0).toUpperCase()) + '</span>') +
       '<span class="card-name">' + esc(r.name) + '</span>' +
       '<span class="muted small">' + (r.current ? '当前用户' :
         r.requires ? '需密码/PIN' : r.expired ? '已过期' : '直接进入') + '</span></button>';
@@ -2363,6 +2370,26 @@ function onKey(e) {
     var focused = els[loginFocus];
     var rowIdx = focused && focused.getAttribute ? focused.getAttribute('data-row') : null;
     var row = rowIdx != null ? state.accountRows[+rowIdx] : null;
+    if ((code === 403 || key === 'ColorF0Red') && state.loginMode === 'host' &&
+        focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
+      var hostIndex = +focused.getAttribute('data-host');
+      if (state.hosts.length <= 1) {
+        setLoginStatus('至少保留一个主机，不能删除最后一个');
+      } else if (state.deleteHostArmed === hostIndex) {
+        var removed = state.hosts.splice(hostIndex, 1)[0];
+        state.deleteHostArmed = -1;
+        save('hosts', JSON.stringify(state.hosts));
+        state.accounts = state.accounts.filter(function (a) { return a.server !== removed.server; });
+        saveAccounts();
+        renderHostCards();
+        focusLogin(0);
+        setLoginStatus('已删除主机 ' + serverDisplay(removed.server));
+      } else {
+        state.deleteHostArmed = hostIndex;
+        setLoginStatus('再按一次红键删除该主机（其保存账号一并删除）');
+      }
+      e.preventDefault(); return;
+    }
     if (isBack) {
       if (state.loginMode === 'credential') { showAccountManagement(state.hostServer); }
       else if (state.loginMode === 'accounts') { showHostScreen(); }
@@ -2495,9 +2522,9 @@ function init() {
   loadHosts();
   var active = findAccount(state.accountKey) ||
     state.accounts.filter(function (a) { return a.token; })[0];
-  if (active && active.token) {
-    $('server').value = serverDisplay(active.server);
-    switchAccount(accountKeyOf(active));
+  if (active) {
+    state.hostServer = active.server;
+    showAccountManagement(active.server);
   } else {
     state.server = load('server') || '';
     $('server').value = serverDisplay(state.server);
@@ -2528,6 +2555,7 @@ window.__embyTizenLiteTest = {
   connectHost: connectHost,
   showAccountManagement: showAccountManagement,
   recordHost: recordHost,
+  switchAccount: switchAccount,
   renderHostCards: renderHostCards,
   renderAccountList: renderAccountList,
   sourceIsDolbyVision: sourceIsDolbyVision,

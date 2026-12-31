@@ -58,7 +58,7 @@ global.XMLHttpRequest = class {
     ]};
     else if (u.includes('/System/Info/Public')) data = { ServerName: 'HomeEmby', Version: '4.8.0' };
     else if (u.includes('/Users/Public')) data = [
-      { Id: 'user1', Name: 'Oliver', HasPassword: false },
+      { Id: 'user1', Name: 'Oliver', HasPassword: false, PrimaryImageTag: 'imgtag1' },
       { Id: 'user7', Name: '家长', HasPassword: true }
     ];
     else if (/\/Users\/user\d+$/.test(u.split('?')[0])) {
@@ -103,6 +103,10 @@ eval(fs.readFileSync(__dirname + '/../js/app.js', 'utf8'));
 const t = window.__embyTizenLiteTest;
 
 setTimeout(() => {
+  // Startup lands on user selection; entering the user loads home.
+  assert(t.state.loginMode === 'accounts', 'startup shows user selection');
+  t.switchAccount(t.state.accounts[0].server + '|' + t.state.accounts[0].userId);
+  setTimeout(() => {
   // Menu + home aggregation happened through the fake API.
   assert(requests.some(r => r.includes('/Views')), 'views loaded');
   assert(!requests.some(r => r.includes('/Items/Resume')), 'home does not dump all videos');
@@ -258,7 +262,7 @@ setTimeout(() => {
   assert(els['username'].value === '' && t.state.loginMode === 'credential',
     'add user opens credential screen');
   // Host connect -> account management screen with public users.
-  els['server'].value = '192.168.1.10'; document.getElementById('port').value = '8096';
+  document.getElementById('server').value = '192.168.1.10'; document.getElementById('port').value = '8096';
   setTimeout(() => { t.connectHost(); }, 120);
   setTimeout(() => {
     assert(t.state.loginMode === 'accounts', 'connected host enters account management');
@@ -267,6 +271,8 @@ setTimeout(() => {
       'public password user listed as requiring credential');
     assert(els['account-list'].innerHTML.includes('更换主机'), 'change host card shown');
     assert(els['account-list'].innerHTML.includes('user-card'), 'users shown as cards');
+    assert(els['account-list'].innerHTML.includes('/Users/user1/Images/Primary'),
+      'user avatar image shown when present');
     t.recordHost('http://192.168.1.10:8096', 'HomeEmby');
     t.renderHostCards();
     assert(document.getElementById('host-list').innerHTML.includes('host-card') &&
@@ -283,4 +289,5 @@ setTimeout(() => {
     VideoRangeType:'HDR10' }] }), 'HDR10 not DV');
 
   console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
+  }, 600);
 }, 100);
