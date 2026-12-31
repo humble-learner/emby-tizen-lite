@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.0
+/* Emby Tizen Lite 0.10.1
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.0';
+var VERSION = '0.10.1';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -240,7 +240,6 @@ function deviceProfile() {
       {
         Type: 'Video', Codec: 'hevc',
         Conditions: [
-          { Condition: 'EqualsAny', Property: 'VideoRange', Value: 'SDR|HDR10|HDR10Plus|HLG', IsRequired: true },
           { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '10', IsRequired: false },
           { Condition: 'LessThanEqual', Property: 'Width', Value: '4096', IsRequired: false },
           { Condition: 'LessThanEqual', Property: 'Height', Value: '2160', IsRequired: false }
@@ -764,6 +763,12 @@ function fetchNotifications() {
     // Oldest first so the newest ends up on top.
     list.slice().reverse().forEach(showServerNotification);
   });
+}
+function showDiagnostics() {
+  var d = $('diagnostics');
+  d.className = '';
+  if (state.diagTimer) clearTimeout(state.diagTimer);
+  state.diagTimer = setTimeout(function () { d.className = 'hidden'; }, 6000);
 }
 function playbackFail(message) {
   $('player-status').textContent = message + '。按确认键关闭提醒，再按返回键退出，信息键看诊断。';
@@ -1822,6 +1827,11 @@ function onPosition(ms) {
     absolute = ms + state.playing.startTicks / 10000;
   }
   state.playing.positionMs = absolute;
+  state.playing.lastPositionAt = Date.now();
+  if (absolute > (state.playing.startTicks || 0) / 10000 + 2000) {
+    state.toasts = state.toasts.filter(function (t) { return t.level !== 'error'; });
+    renderToasts();
+  }
   var dur = state.playing.durationMs || 0;
   $('progress-bar').style.width = dur ? Math.min(100, absolute * 100 / dur) + '%' : '0';
   $('osd-time').textContent = fmtTime(absolute) + (dur ? ' / ' + fmtTime(dur) : '') +
@@ -1831,6 +1841,14 @@ function onPosition(ms) {
 }
 function onPlayerError(message) {
   if (!state.playing) return;
+  var advancing = state.playing.lastPositionAt &&
+    Date.now() - state.playing.lastPositionAt < 5000 &&
+    state.playing.positionMs > (state.playing.startTicks || 0) / 10000 + 2000;
+  if (advancing) {
+    state.diagnostics += '\n忽略错误（视频正在播放）：' + message;
+    $('diagnostics').textContent = state.diagnostics;
+    return;
+  }
   var canRetry = !state.playing.retried && state.playing.method !== 'Transcode' && state.playMode !== 'direct';
   state.diagnostics += '\n错误：' + message + (canRetry ? '\n处理：自动改用强制转码重试一次' : '');
   $('diagnostics').textContent = state.diagnostics;
@@ -1840,7 +1858,7 @@ function onPlayerError(message) {
     startPlayback(item, false, true);
   } else {
     playbackFail(message);
-    $('diagnostics').className = '';
+    showDiagnostics();
   }
 }
 function togglePause() {
@@ -1861,12 +1879,13 @@ function togglePause() {
 function seekBy(deltaMs) {
   if (!state.playing || !state.player) return;
   var target = Math.max(0, state.playing.positionMs + deltaMs);
-  if (state.playing.method === 'Transcode') {
-    // Seeking a transcode means restarting it at the new offset.
-    state.playing.positionMs = target;
+  if (state.playing.method === 'Transcode' || Math.abs(deltaMs) > 90000) {
+    // Seeking a transcode, or jumping beyond buffered data, means
+    // restarting the stream at the new offset.
     var item = state.playing.item;
+    var wasTranscode = state.playing.method === 'Transcode';
     stopPlayerEngine();
-    startPlayback(item, false, true);
+    startPlayback(item, false, wasTranscode, Math.floor(target * 10000));
     return;
   }
   try {
@@ -1875,7 +1894,11 @@ function seekBy(deltaMs) {
     state.playing.positionMs = target;
     onPosition(target);
     showOsd();
-  } catch (e) {}
+  } catch (e) {
+    var it = state.playing.item;
+    stopPlayerEngine();
+    startPlayback(it, false, false, Math.floor(target * 10000));
+  }
 }
 function stopPlayerEngine() {
   if (state.player && state.player.engine === 'avplay' && hasAvPlay()) {
@@ -2330,7 +2353,7 @@ function onKey(e) {
   }
   if (isInfo && (state.view === 'player' || state.view === 'detail')) {
     var d = $('diagnostics');
-    if (state.view === 'player') d.className = d.className === 'hidden' ? '' : 'hidden';
+    if (state.view === 'player') { if (d.className === 'hidden') showDiagnostics(); else d.className = 'hidden'; }
     else $('detail-status').textContent = state.diagnostics;
     e.preventDefault(); return;
   }

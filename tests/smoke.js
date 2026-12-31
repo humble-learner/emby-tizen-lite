@@ -275,8 +275,8 @@ setTimeout(() => {
 
   // Dolby Vision: excluded from HEVC copy profile, detected on source.
   const hevcProfile = profileObj.CodecProfiles.find(x => x.Codec === 'hevc');
-  assert(hevcProfile.Conditions.some(c => c.Property === 'VideoRange' &&
-    c.Value.includes('HDR10') && !c.Value.includes('DOVI')), 'DV excluded from hevc profile');
+  assert(!hevcProfile.Conditions.some(c => c.Property === 'VideoRange'),
+    'no VideoRange condition (it made server refuse transcoding)');
   assert(t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
     VideoRangeType:'DOVIWithHDR10' }] }), 'DV source detected');
   assert(!t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
