@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.7.0
+/* Emby Tizen Lite 0.8.0
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.7.0';
+var VERSION = '0.8.0';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -16,7 +16,7 @@ var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','h
 var state = {
   view: 'login',
   server: '', token: '', userId: '', userName: '', accounts: [], accountKey: '', removeArmed: false, pendingAccountKey: '', deleteArmedKey: '', loginMode: 'host', hostServer: '', hostName: '',
-  publicUsers: [], accountRows: [], credentialManual: false,
+  publicUsers: [], accountRows: [], credentialManual: false, searchOpen: false,
   deviceId: load('deviceId') || makeId(),
   menu: [], menuIndex: 0,
   items: [], gridIndex: 0, focusArea: 'grid',
@@ -482,9 +482,9 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '输入主机 IP:端口（已预填 192.168. 前缀），确认键连接主机。'
+    ? '输入主机 IP（已预填 192.168. 前缀），端口默认 8096，可改；确认键连接主机。'
     : mode === 'accounts'
-    ? '遥控器：方向键移动，确认键进入账号，红键删除已保存记录（按两次确认），返回键回上一级。'
+    ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
   showView('login');
 }
@@ -506,7 +506,10 @@ function apiPublic(server, path, callback) {
   xhr.send();
 }
 function connectHost() {
-  var server = normalizeServer($('server').value);
+  var ip = $('server').value.replace(/^\s+|\s+$/g, '');
+  var port = ($('port').value || '8096').replace(/[^0-9]/g, '') || '8096';
+  var raw = /^(https?:\/\/|[^\/]+:\d+)/i.test(ip) ? ip : ip + ':' + port;
+  var server = normalizeServer(raw);
   if (!server) { setLoginStatus('请填写主机 IP:端口，如 192.168.1.10:8096'); return; }
   setLoginStatus('正在连接主机 ' + serverDisplay(server) + ' …');
   apiPublic(server, '/System/Info/Public', function (err, info) {
@@ -529,7 +532,7 @@ function showAccountManagement(server) {
   apiPublic(state.hostServer, '/Users/Public', function (err, users) {
     state.publicUsers = (!err && users) ? users : [];
     renderAccountList();
-    setLoginStatus(err ? '获取账号列表失败，可用「添加用户」手动登录' : '');
+    setLoginStatus(err ? '获取账号列表失败，请返回检查主机' : '');
     focusLogin(0);
   });
 }
@@ -567,8 +570,6 @@ function renderAccountList() {
       (r.expired ? '（已过期）' : '') + (r.requires ? '（需密码/PIN）' : '') + '</span>' +
       '<span class="muted small">' + (r.savedKey ? '已保存' : '') + '</span></button>';
   }).join('') +
-    '<button class="account-row add-user-row" data-adduser="1"><span>＋ 添加用户</span>' +
-    '<span class="muted small">手动输入用户名</span></button>' +
     '<button class="account-row" data-changehost="1"><span>更换主机</span>' +
     '<span class="muted small">' + esc(serverDisplay(state.hostServer)) + '</span></button>';
   var nodes = el.children;
@@ -616,7 +617,10 @@ function startAddUser() {
 }
 function showHostScreen() {
   state.deleteArmedKey = '';
-  $('server').value = serverDisplay(state.hostServer || state.server);
+  var disp = serverDisplay(state.hostServer || state.server);
+  var m = disp.match(/^([^:\/]+):(\d+)$/);
+  $('server').value = m ? m[1] : disp;
+  $('port').value = m ? m[2] : '8096';
   setLoginMode('host');
   setLoginStatus('');
   focusLogin(0);
@@ -800,6 +804,16 @@ function loadMenu() {
     fetchNotifications();
   });
 }
+function menuIcon(m) {
+  var icons = { home:'⌂', search:'⌕', mymedia:'▦', resume:'▶', nextup:'⏵',
+    latest:'✦', suggestions:'♥', favorites:'★', playlists:'☰', collections:'▤',
+    genres:'♪', studios:'⬢', people:'☺', livetv:'▣', guide:'☰', recordings:'●',
+    timers:'◷', settings:'⚙', logout:'☺', library:'▦' };
+  var byType = { movies:'🎬', tvshows:'▣', music:'♪', photos:'▧', homevideos:'▶',
+    playlists:'☰', boxsets:'▤', livetv:'▣', books:'▤' };
+  if (m.Kind === 'library' && byType[lower(m.CollectionType || '')]) return byType[lower(m.CollectionType || '')];
+  return icons[m.Kind] || '▸';
+}
 function renderMenu() {
   var start = Math.max(0, Math.min(state.menuIndex - 5, Math.max(0, state.menu.length - 11)));
   var visible = state.menu.slice(start, start + 11);
@@ -807,7 +821,8 @@ function renderMenu() {
     var i = start + vi;
     var cls = 'menu-item' + (i === state.menuIndex ? ' active' : '') +
       (state.focusArea === 'menu' && i === state.menuIndex ? ' focused' : '');
-    return '<div class="' + cls + '" data-menu="' + i + '">' + esc(m.Name) + '</div>';
+    return '<div class="' + cls + '" data-menu="' + i + '"><span class="menu-icon">' +
+        menuIcon(m) + '</span><span>' + esc(m.Name) + '</span></div>';
   }).join('');
   var nodes = $('menu').children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
@@ -830,7 +845,7 @@ function renderToolbar() {
   if (!$('tool-sort')) return;
   $('tool-sort').textContent = '排序：' + sortLabel() + (state.sortOrder === 'Descending' ? ' ↓' : ' ↑');
   $('tool-filter').textContent = '筛选：' + filterLabel();
-  var els = [$('search-input'), $('tool-search'), $('tool-sort'), $('tool-filter'), $('tool-refresh')];
+  var els = [$('tool-search'), $('tool-sort'), $('tool-filter'), $('tool-refresh')];
   els.forEach(function (el, i) {
     el.className = state.focusArea === 'toolbar' && i === state.toolbarIndex ? 'focused' : '';
   });
@@ -881,11 +896,7 @@ function openMenuItem(m, keepFocus) {
   switch (m.Kind) {
     case 'home': loadHome(keepFocus); return;
     case 'search':
-      state.focusArea = 'toolbar'; state.toolbarIndex = 0;
-      if (state.searchTerm) doSearch();
-      else loadQuery('搜索', genericItemsPath({recursive:true, includeTypes:'Movie,Series,Episode,MusicAlbum,Audio', limit:60}),
-        {title:'搜索', menu:m}, true);
-      setTimeout(function () { if ($('search-input').focus) $('search-input').focus(); }, 50);
+      openSearchPopup();
       return;
     case 'mymedia':
       state.currentTitle = '我的媒体';
@@ -1008,7 +1019,18 @@ function openLibrary(m) {
   var g = { parentId:m.Id };
   loadQuery(m.Name, genericItemsPath(g), { title:m.Name, generic:g, menu:m });
 }
+function openSearchPopup() {
+  state.searchOpen = true;
+  $('search-overlay').className = '';
+  setTimeout(function () { if ($('search-input').focus) $('search-input').focus(); }, 50);
+}
+function closeSearchPopup() {
+  state.searchOpen = false;
+  $('search-overlay').className = 'hidden';
+  if ($('search-input').blur) $('search-input').blur();
+}
 function doSearch() {
+  closeSearchPopup();
   state.searchTerm = $('search-input').value.replace(/^\s+|\s+$/g, '');
   if (!state.searchTerm) { $('content-status').textContent = '请输入搜索关键词'; return; }
   var g = { recursive:true, searchTerm:state.searchTerm,
@@ -1016,15 +1038,15 @@ function doSearch() {
   loadQuery('搜索：' + state.searchTerm, genericItemsPath(g), { title:'搜索：' + state.searchTerm, generic:g });
 }
 function runToolbarAction() {
-  if (state.toolbarIndex === 0 || state.toolbarIndex === 1) doSearch();
-  else if (state.toolbarIndex === 2) {
+  if (state.toolbarIndex === 0) openSearchPopup();
+  else if (state.toolbarIndex === 1) {
     var sorts = ['SortName','DateCreated','ProductionYear','CommunityRating','PremiereDate','Random'];
     var next = sorts[(sorts.indexOf(state.sortBy) + 1) % sorts.length];
     if (next === 'SortName' && state.sortBy !== 'SortName') state.sortOrder = 'Ascending';
     else if (next === state.sortBy) state.sortOrder = state.sortOrder === 'Ascending' ? 'Descending' : 'Ascending';
     state.sortBy = next;
     renderToolbar(); reloadCurrentQuery();
-  } else if (state.toolbarIndex === 3) {
+  } else if (state.toolbarIndex === 2) {
     var filters = ['all','unwatched','watched','favorite','resumable'];
     state.filter = filters[(filters.indexOf(state.filter) + 1) % filters.length];
     renderToolbar(); reloadCurrentQuery();
@@ -2171,7 +2193,7 @@ function skipIntro() {
 /* ---------------- Remote / keyboard ---------------- */
 var loginFocus = 0;
 function loginElements() {
-  if (state.loginMode === 'host') return [$('server'), $('connect-btn')];
+  if (state.loginMode === 'host') return [$('server'), $('port'), $('connect-btn')];
   if (state.loginMode === 'credential') {
     return state.credentialManual
       ? [$('username'), $('password'), $('login-btn'), $('credential-back')]
@@ -2206,7 +2228,7 @@ function moveGrid(dx, dy) {
   var cols = 6;
   if (state.focusArea === 'toolbar') {
     if (dy > 0) state.focusArea = state.items.length ? 'grid' : 'menu';
-    else if (dx !== 0) state.toolbarIndex = Math.max(0, Math.min(4, state.toolbarIndex + dx));
+    else if (dx !== 0) state.toolbarIndex = Math.max(0, Math.min(3, state.toolbarIndex + dx));
     renderGrid();
     return;
   }
@@ -2257,26 +2279,10 @@ function onKey(e) {
     }
     else if (code === 40) { state.deleteArmedKey = ''; focusLogin(loginFocus + 1); e.preventDefault(); }
     else if (code === 38) { state.deleteArmedKey = ''; focusLogin(loginFocus - 1); e.preventDefault(); }
-    else if ((code === 403 || key === 'r' || key === 'R') && row && row.savedKey) {
-      if (state.deleteArmedKey !== row.savedKey) {
-        state.deleteArmedKey = row.savedKey;
-        setLoginStatus('再按一次红键，删除已保存记录 ' + row.name + '（只删电视上的记录，不影响服务器账号）');
-      } else {
-        state.deleteArmedKey = '';
-        removeAccount(row.savedKey);
-        renderAccountList();
-        setLoginStatus('已删除保存的记录 ' + row.name);
-        focusLogin(Math.min(loginFocus, loginElements().length - 1));
-      }
-      e.preventDefault();
-    }
     else if (isEnter && focused === $('connect-btn')) { connectHost(); e.preventDefault(); }
     else if (isEnter && focused === $('login-btn')) { login(); e.preventDefault(); }
     else if (isEnter && focused === $('credential-back')) { showAccountManagement(state.hostServer); e.preventDefault(); }
     else if (isEnter && row) { selectAccountRow(row); e.preventDefault(); }
-    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-adduser') != null) {
-      startAddUser(); e.preventDefault();
-    }
     else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-changehost') != null) {
       showHostScreen(); e.preventDefault();
     }
@@ -2284,6 +2290,11 @@ function onKey(e) {
     return;
   }
   if (state.view === 'browse') {
+    if (state.searchOpen) {
+      if (isBack) { closeSearchPopup(); e.preventDefault(); }
+      else if (isEnter) { doSearch(); e.preventDefault(); }
+      return;
+    }
     if (isBack) { if (!browseBack()) { /* stay */ } e.preventDefault(); }
     else if (code === 37) { moveGrid(-1, 0); e.preventDefault(); }
     else if (code === 39) { moveGrid(1, 0); e.preventDefault(); }

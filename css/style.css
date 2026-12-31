@@ -113,3 +113,23 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
   border-radius:50%; background:#14532d; color:#bbf7d0; font-size:26px; font-weight:700; margin-right:18px; }
 #host-line { font-size:26px; margin:6px 0 18px; }
 #credential-back { margin-top:14px; }
+
+.host-row { display:flex; gap:20px; }
+.host-row .host-ip { flex:1; }
+.host-row .host-port { width:200px; }
+#sidebar { background:linear-gradient(180deg,#0d1626,#070d16); }
+.brand { font-size:46px; }
+#user-line { padding:14px 18px; background:rgba(82,181,75,.12); border-radius:12px; white-space:pre-line; }
+.menu-item { display:flex; align-items:center; gap:18px; font-size:29px; padding:16px 18px; border-radius:14px; color:#c8d6e5; }
+.menu-icon { width:40px; text-align:center; font-size:30px; color:#8fb3d9; flex:none; }
+.menu-item.active { background:rgba(82,181,75,.16); color:#fff; }
+.menu-item.active .menu-icon { color:#52b54b; }
+.menu-item.focused { background:#1b3a5c; color:#fff; }
+#search-overlay { position:absolute; inset:0; background:rgba(3,6,11,.72); z-index:50;
+  display:flex; align-items:flex-start; justify-content:center; padding-top:150px; }
+#search-overlay.hidden { display:none; }
+.search-box { width:980px; background:rgba(10,18,29,.97); border:1px solid #2b425c;
+  border-radius:24px; padding:44px 54px; }
+.search-box h3 { font-size:44px; margin:0 0 24px; }
+.search-box input { width:100%; padding:20px 22px; font-size:32px; border-radius:14px;
+  border:3px solid #52b54b; background:#0b1420; color:#fff; box-sizing:border-box; }

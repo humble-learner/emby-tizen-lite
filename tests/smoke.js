@@ -254,13 +254,13 @@ setTimeout(() => {
 
   // User management: add-user row rendered, startAddUser prefills host.
   t.renderAccountList();
-  assert(els['account-list'].innerHTML.includes('添加用户'), 'add user row shown');
+  assert(!els['account-list'].innerHTML.includes('添加用户'), 'no add user row');
   assert(els['account-list'].innerHTML.includes('更换主机'), 'account rows shown');
   t.startAddUser();
   assert(els['username'].value === '' && t.state.loginMode === 'credential',
     'add user opens credential screen');
   // Host connect -> account management screen with public users.
-  els['server'].value = '192.168.1.10:8096';
+  els['server'].value = '192.168.1.10'; document.getElementById('port').value = '8096';
   setTimeout(() => { t.connectHost(); }, 120);
   setTimeout(() => {
     assert(t.state.loginMode === 'accounts', 'connected host enters account management');

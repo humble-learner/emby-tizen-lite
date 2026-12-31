@@ -18,7 +18,10 @@
       <h1 id="login-title">Emby <span>Tizen Lite</span></h1>
       <p class="muted">为三星电视 MKV 播放做的轻量客户端。兼容的直接播，不兼容的音轨/字幕自动让服务器转码。</p>
       <div id="host-section">
-        <label>主机 IP:端口<input id="server" type="text" value="192.168." placeholder="192.168.1.10:8096" autocomplete="off"></label>
+        <div class="host-row">
+          <label class="host-ip">主机 IP<input id="server" type="text" value="192.168." placeholder="192.168.1.10" autocomplete="off"></label>
+          <label class="host-port">端口<input id="port" type="text" value="8096" autocomplete="off"></label>
+        </div>
         <button id="connect-btn" class="primary">连接主机</button>
       </div>
       <div id="account-section" class="hidden">
@@ -47,13 +50,19 @@
     <main id="content">
       <header><h2 id="content-title">媒体库</h2><div id="content-status" class="status"></div></header>
       <div id="toolbar">
-        <input id="search-input" type="text" placeholder="搜索电影、剧集、音乐、人物…" autocomplete="off">
-        <button id="tool-search">搜索</button>
+        <button id="tool-search">⌕ 搜索</button>
         <button id="tool-sort">排序：名称</button>
         <button id="tool-filter">筛选：全部</button>
         <button id="tool-refresh">刷新</button>
       </div>
       <div id="grid"></div>
+      <div id="search-overlay" class="hidden">
+        <div class="search-box">
+          <h3>搜索</h3>
+          <input id="search-input" type="text" placeholder="电影、剧集、音乐、人物…" autocomplete="off">
+          <p class="hint">确认键搜索，返回键关闭</p>
+        </div>
+      </div>
     </main>
   </section>
 
