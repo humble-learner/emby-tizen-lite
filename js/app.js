@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.3
+/* Emby Tizen Lite 0.10.4
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.3';
+var VERSION = '0.10.4';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1834,6 +1834,14 @@ function onPosition(ms) {
       ms < state.playing.startTicks / 10000 - 60000) {
     absolute = ms + state.playing.startTicks / 10000;
   }
+  // During a seek AVPlay reports old/new positions alternately; hold the
+  // target on screen until reports settle near it.
+  if (state.playing.seekLockUntil && Date.now() < state.playing.seekLockUntil &&
+      Math.abs(absolute - state.playing.seekTargetMs) > 15000) {
+    state.playing.lastPositionAt = Date.now();
+    return;
+  }
+  state.playing.seekLockUntil = 0;
   state.playing.positionMs = absolute;
   state.playing.lastPositionAt = Date.now();
   if (absolute > (state.playing.startTicks || 0) / 10000 + 2000) {
@@ -1899,8 +1907,11 @@ function seekBy(deltaMs) {
   try {
     if (state.player.engine === 'avplay') webapis.avplay.seekTo(Math.floor(target));
     else $('html-player').currentTime = target / 1000;
+    state.playing.seekTargetMs = target;
+    state.playing.seekLockUntil = Date.now() + 4000;
     state.playing.positionMs = target;
-    onPosition(target);
+    $('osd-time').textContent = fmtTime(target) +
+      (state.playing.durationMs ? ' / ' + fmtTime(state.playing.durationMs) : '');
     showOsd();
   } catch (e) {
     var it = state.playing.item;
