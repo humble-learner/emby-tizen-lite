@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.6
+/* Emby Tizen Lite 0.10.7
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.6';
+var VERSION = '0.10.7';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -165,6 +165,7 @@ function showView(name) {
 function deviceProfile(forceH264Transcode) {
   return {
     Name: 'Emby Tizen Lite (Samsung AVPlay)',
+    SupportedMediaTypes: 'Audio,Photo,Video',
     MaxStreamingBitrate: state.settings.maxBitrate,
     MaxStaticBitrate: state.settings.maxBitrate,
     MusicStreamingTranscodingBitrate: 320000,
@@ -1626,6 +1627,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
     AllowVideoStreamCopy: true, // DV forced to H.264 via transcoding profile above
     AllowAudioStreamCopy: true,
     AutoOpenLiveStream: true,
+    IsPlayback: true,
     MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
   };
   if (state.audioIndex != null) body.AudioStreamIndex = state.audioIndex;
@@ -1664,14 +1666,17 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
           '&Container=mp3,aac,m4a,m4b,flac,opus,ogg,oga,wav,wma&TranscodingContainer=ts&TranscodingProtocol=hls&AudioCodec=aac' +
           '&PlaySessionId=' + encodeURIComponent(playSessionId)));
         method = 'DirectStream';
-      } else if (isDV || forced) {
+      } else if (isDV || forced ||
+          (function () { var a = findStream(source, 'audio', state.audioIndex) ||
+            streamsOf(source, 'audio')[0];
+            return a && !contains(COMPATIBLE_AUDIO, a.Codec); })()) {
         // Server returned no transcoding URL (SupportsTranscoding:false).
         // Ask for the HLS transcode endpoint directly: H.264 + AAC.
         url = withApiKey(joinUrl('/Videos/' + item.Id + '/master.m3u8' +
           '?MediaSourceId=' + encodeURIComponent(source.Id) +
           '&DeviceId=' + encodeURIComponent(state.deviceId) +
           '&PlaySessionId=' + encodeURIComponent(playSessionId) +
-          '&VideoCodec=h264&AudioCodec=aac&MaxAudioChannels=6' +
+          '&VideoCodec=' + (isDV ? 'h264' : 'hevc,h264') + '&AudioCodec=aac&MaxAudioChannels=6' +
           '&MaxStreamingBitrate=' + Math.min(state.settings.maxBitrate, 16000000) +
           '&StartTimeTicks=' + startTicks +
           (state.audioIndex != null ? '&AudioStreamIndex=' + state.audioIndex : '') +
