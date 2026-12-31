@@ -13,14 +13,15 @@ button.focused, .menu-item.focused, .card.focused { border-color:#52b54b; outlin
 button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 
 /* Login */
-#login-view { display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 25% 20%, #17324d 0, #05080d 55%); }
-.login-card { width:1080px; background:rgba(10,18,29,.94); border:1px solid #24384f; border-radius:28px; padding:58px 70px; }
+#login-view { display:flex; background:radial-gradient(circle at 25% 20%, #17324d 0, #05080d 55%); }
+.login-card { width:1920px; height:1080px; box-sizing:border-box; overflow:hidden;
+  background:rgba(10,18,29,.94); padding:56px 110px; }
 .login-card h1 { font-size:72px; margin:0 0 14px; } .login-card h1 span, .brand span { color:#52b54b; }
 .login-card p { font-size:28px; line-height:1.55; }
 .login-card label { display:block; font-size:26px; margin:26px 0; color:#c8d6e5; }
 .login-card input { display:block; width:100%; margin-top:10px; padding:18px 20px; font-size:30px; border-radius:12px; border:3px solid #2b425c; background:#0b1420; color:#fff; }
 .login-card input.focused { border-color:#52b54b; }
-.login-card button { width:100%; font-size:32px; margin-top:8px; }
+.login-card button { width:100%; max-width:900px; font-size:32px; margin-top:8px; }
 .hint { color:#7f93a9; font-size:22px !important; }
 
 /* Browse */
@@ -114,9 +115,9 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 #host-line { font-size:26px; margin:6px 0 18px; }
 #credential-back { margin-top:14px; }
 
-.host-row { display:flex; gap:20px; }
+.host-row { display:block; max-width:900px; }
 .host-row .host-ip { flex:1 1 auto; min-width:0; }
-.host-row .host-port { flex:0 0 220px; width:220px; }
+.host-row .host-port { width:420px; }
 .host-row input { box-sizing:border-box; }
 #sidebar { background:linear-gradient(180deg,#0d1626,#070d16); }
 .brand { font-size:46px; }
