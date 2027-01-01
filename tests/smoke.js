@@ -92,6 +92,14 @@ global.XMLHttpRequest = class {
           { Name: 'Chapter 2', StartPositionTicks: 900000000 }
         ] }
     ));
+    else if (u.includes('/PlaybackInfo')) data = { PlaySessionId: 'ps1', MediaSources: [{
+      Id: 'src-truehd', Container: 'mkv', SupportsDirectStream: true,
+      SupportsTranscoding: false,
+      DirectStreamUrl: '/Videos/m9/stream.mkv?Static=true',
+      MediaStreams: [
+        { Type: 'Video', Codec: 'hevc', Index: 0, Width: 3840, Height: 2160, VideoRangeType: 'HDR10' },
+        { Type: 'Audio', Codec: 'truehd', Index: 1, IsDefault: true, Channels: 8 }
+      ] }] };
     this.status = 200;
     this.responseText = JSON.stringify(data);
     this.readyState = 4;
@@ -290,6 +298,17 @@ setTimeout(() => {
   assert(t.sourceIsDolbyVision({ MediaStreams: [{ Type:'Video', Codec:'hevc',
     DisplayTitle:'4K Dolby Vision HEVC' }] }), 'DV detected from DisplayTitle');
 
-  console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified');
+  // TrueHD + DirectStreamUrl present + no TranscodingUrl must still take
+  // the HLS transcode fallback, not silent direct play (0.10.9).
+  t.state.detailSource = null; t.state.audioIndex = null; t.state.subtitleIndex = null;
+  t.startPlayback({ Id: 'm9', Name: 'TrueHD Film', Type: 'Movie', RunTimeTicks: 36000000000 }, true, false);
+  setTimeout(() => {
+    assert(t.state.playing && t.state.playing.method === 'Transcode',
+      'truehd forced to transcode, got ' + (t.state.playing && t.state.playing.method));
+    assert(t.state.playing.url.includes('/master.m3u8') &&
+      t.state.playing.url.includes('AudioCodec=aac'),
+      'truehd uses HLS AAC fallback: ' + t.state.playing.url);
+    console.log('Smoke OK:', requests.length, 'fake API requests; home/menu/profile/formats/users/notifications/search/intro/settings verified'); process.exit(0);
+  }, 50);
   }, 600);
 }, 100);

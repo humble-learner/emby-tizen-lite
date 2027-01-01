@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.8
+/* Emby Tizen Lite 0.10.9
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.8';
+var VERSION = '0.10.9';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1648,12 +1648,30 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
     var playSessionId = data.PlaySessionId || makeId();
     function proceed(source, playSessionId) {
     var url = '', method = '';
-    if (source.TranscodingUrl && (forced || !source.SupportsDirectStream)) {
+    var selAudio = findStream(source, 'audio', state.audioIndex) ||
+      streamsOf(source, 'audio')[0];
+    // TrueHD/DTS (or DV) must never fall through to DirectStreamUrl just
+    // because the server included one: the TV would play it silently and
+    // the HLS fallback below would never be reached.
+    var needsTranscode = isDV || forced ||
+      (item.Type !== 'Audio' && selAudio && !contains(COMPATIBLE_AUDIO, selAudio.Codec));
+    if (source.TranscodingUrl && (needsTranscode || !source.SupportsDirectStream)) {
       url = withApiKey(joinUrl(source.TranscodingUrl));
+      method = 'Transcode';
+    } else if (needsTranscode && item.Type !== 'Audio') {
+      url = withApiKey(joinUrl('/Videos/' + item.Id + '/master.m3u8' +
+        '?MediaSourceId=' + encodeURIComponent(source.Id) +
+        '&DeviceId=' + encodeURIComponent(state.deviceId) +
+        '&PlaySessionId=' + encodeURIComponent(playSessionId) +
+        '&VideoCodec=' + (isDV ? 'h264' : 'hevc,h264') + '&AudioCodec=aac&MaxAudioChannels=6' +
+        '&MaxStreamingBitrate=' + Math.min(state.settings.maxBitrate, 16000000) +
+        '&StartTimeTicks=' + startTicks +
+        (state.audioIndex != null ? '&AudioStreamIndex=' + state.audioIndex : '') +
+        '&TranscodeReasons=VideoCodecNotSupported,AudioCodecNotSupported'));
       method = 'Transcode';
     } else if (source.DirectStreamUrl) {
       url = withApiKey(joinUrl(source.DirectStreamUrl));
-      method = source.TranscodingUrl ? 'Transcode' : 'DirectStream';
+      method = 'DirectStream';
     } else if (source.TranscodingUrl) {
       url = withApiKey(joinUrl(source.TranscodingUrl));
       method = 'Transcode';
@@ -2356,6 +2374,7 @@ function focusLogin(idx) {
     el.className = base + (i === loginFocus ? ' focused' : '');
   });
   if (els[loginFocus].focus) els[loginFocus].focus();
+  if (els[loginFocus].scrollIntoView) els[loginFocus].scrollIntoView({ block: 'nearest' });
 }
 function moveGrid(dx, dy) {
   var cols = 6;
@@ -2613,6 +2632,7 @@ window.__embyTizenLiteTest = {
   renderHostCards: renderHostCards,
   renderAccountList: renderAccountList,
   sourceIsDolbyVision: sourceIsDolbyVision,
+  startPlayback: startPlayback,
   loadAccounts: loadAccounts,
   upsertAccount: upsertAccount,
   switchAccount: switchAccount,
