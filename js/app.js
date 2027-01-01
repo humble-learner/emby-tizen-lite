@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.17
+/* Emby Tizen Lite 0.10.18
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.17';
+var VERSION = '0.10.18';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -2517,6 +2517,7 @@ function loginElements() {
   return els;
 }
 function focusLogin(idx) {
+  if (state.loginMode === 'host' && hostFormOpen && idx <= state.hosts.length) hideHostForm();
   var els = loginElements();
   if (!els.length) { loginFocus = 0; return; }
   loginFocus = Math.max(0, Math.min(els.length - 1, idx));
@@ -2589,7 +2590,8 @@ function onKey(e) {
       e.preventDefault(); return;
     }
     if (isBack) {
-      if (state.loginMode === 'credential') { showAccountManagement(state.hostServer); }
+      if (state.loginMode === 'host' && hostFormOpen) { hideHostForm(); focusLogin(state.hosts.length); }
+      else if (state.loginMode === 'credential') { showAccountManagement(state.hostServer); }
       else if (state.loginMode === 'accounts') { showHostScreen(); }
       else if (state.hostServer) { showAccountManagement(state.hostServer); }
       e.preventDefault();
