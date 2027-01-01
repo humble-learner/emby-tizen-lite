@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.16
+/* Emby Tizen Lite 0.10.17
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.16';
+var VERSION = '0.10.17';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -435,11 +435,27 @@ function applyHostMenu() {
     deleteHost(idx);
   } else {
     closeHostMenu();
+    hostFormOpen = true;
+    $('host-form').className = '';
     $('server').value = m ? m[1] : disp;
     $('port').value = m ? m[2] : '8096';
     setLoginStatus('修改 IP/端口后按「连接主机」，保存后覆盖该主机');
-    focusLogin(state.hosts.length);
+    focusLogin(state.hosts.length + 1);
   }
+}
+
+var hostFormOpen = false;
+function showHostForm() {
+  hostFormOpen = true;
+  $('host-form').className = '';
+  $('server').value = '192.168.';
+  $('port').value = '8096';
+  focusLogin(state.hosts.length + 1);
+}
+function hideHostForm() {
+  hostFormOpen = false;
+  var f = $('host-form');
+  if (f) f.className = 'hidden';
 }
 function renderHostCards() {
   var el = $('host-list');
@@ -449,10 +465,14 @@ function renderHostCards() {
       '<span class="host-icon">▣</span>' +
       '<span class="card-name">' + esc(h.name || 'Emby 主机') + '</span>' +
       '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button></div>';
-  }).join('');
+  }).join('') + '<div class="host-col"><button class="host-card add-host" data-addhost="1">' +
+    '<span class="host-icon">＋</span><span class="card-name">添加主机</span>' +
+    '<span class="muted small">输入 IP 和端口</span></button></div>';
   var nodes = el.querySelectorAll ? el.querySelectorAll('button') : el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
-    if (node.getAttribute && node.getAttribute('data-host') != null) {
+    if (node.getAttribute && node.getAttribute('data-addhost') != null) {
+      node.onclick = function () { showHostForm(); };
+    } else if (node.getAttribute && node.getAttribute('data-host') != null) {
       node.onclick = function () { openHostMenu(+node.getAttribute('data-host')); };
     }
   })(nodes[i]);
@@ -583,7 +603,7 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '主机卡片确认键打开菜单（连接/删除/修改）；下方添加主机，端口默认 8096。'
+    ? '主机卡片确认键打开菜单（连接/删除/修改）；点「＋添加主机」输入 IP 和端口，端口默认 8096。'
     : mode === 'accounts'
     ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
@@ -730,6 +750,7 @@ function showHostScreen() {
   var m = disp.match(/^([^:\/]+):(\d+)$/);
   $('server').value = m ? m[1] : disp;
   $('port').value = m ? m[2] : '8096';
+  hideHostForm();
   renderHostCards();
   setLoginMode('host');
   setLoginStatus('');
@@ -2475,7 +2496,7 @@ function loginElements() {
       var cards = hl.querySelectorAll('button');
       for (var hi = 0; hi < cards.length; hi++) hostEls.push(cards[hi]);
     }
-    return hostEls.concat([$('server'), $('port'), $('connect-btn')]);
+    return hostFormOpen ? hostEls.concat([$('server'), $('port'), $('connect-btn')]) : hostEls;
   }
   if (state.loginMode === 'credential') {
     return state.credentialManual
@@ -2576,7 +2597,7 @@ function onKey(e) {
     else if (code === 40 || code === 38 || code === 39 || code === 37) {
       // Spatial navigation matching the on-screen layout.
       var dir = code === 40 ? 'down' : code === 38 ? 'up' : code === 39 ? 'right' : 'left';
-      var cards = state.loginMode === 'host' ? state.hosts.length :
+      var cards = state.loginMode === 'host' ? state.hosts.length + 1 :
         state.loginMode === 'accounts' ? els.length : 0;
       var next = loginFocus;
       if (state.loginMode === 'credential') {
@@ -2612,6 +2633,10 @@ function onKey(e) {
         else next = loginFocus - 1;
       }
       focusLogin(next);
+      e.preventDefault();
+    }
+    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-addhost') != null) {
+      showHostForm();
       e.preventDefault();
     }
     else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-host') != null) {

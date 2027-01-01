@@ -20,12 +20,14 @@
       <div id="host-section">
         <p class="muted account-title">已保存主机（确认键打开菜单）</p>
         <div id="host-list" class="card-grid"></div>
+        <div id="host-form" class="hidden">
         <p class="muted account-title">添加主机</p>
         <div class="host-row">
           <label class="host-ip">主机 IP<input id="server" type="text" value="192.168." placeholder="192.168.1.10" autocomplete="off"></label>
           <label class="host-port">端口<input id="port" type="text" value="8096" autocomplete="off"></label>
         </div>
         <button id="connect-btn" class="primary">连接主机</button>
+        </div>
       </div>
       <div id="account-section" class="hidden">
         <p id="host-line" class="muted"></p>
