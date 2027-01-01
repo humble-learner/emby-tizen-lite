@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.12
+/* Emby Tizen Lite 0.10.13
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.12';
+var VERSION = '0.10.13';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -378,6 +378,21 @@ function recordHost(server, name) {
   state.hosts.sort(function (a, b) { return (b.lastUsed || 0) - (a.lastUsed || 0); });
   save('hosts', JSON.stringify(state.hosts));
 }
+function deleteHost(hostIndex) {
+  if (state.deleteHostArmed === hostIndex) {
+    var removed = state.hosts.splice(hostIndex, 1)[0];
+    state.deleteHostArmed = -1;
+    save('hosts', JSON.stringify(state.hosts));
+    state.accounts = state.accounts.filter(function (a) { return a.server !== removed.server; });
+    saveAccounts();
+    renderHostCards();
+    focusLogin(0);
+    setLoginStatus('已删除主机 ' + serverDisplay(removed.server));
+  } else {
+    state.deleteHostArmed = hostIndex;
+    setLoginStatus('再按一次确认删除该主机（其保存账号一并删除）');
+  }
+}
 function renderHostCards() {
   var el = $('host-list');
   if (!el) return;
@@ -386,10 +401,14 @@ function renderHostCards() {
       '<span class="host-icon">▣</span>' +
       '<span class="card-name">' + esc(h.name || 'Emby 主机') + '</span>' +
       '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button>';
+  }).join('') + state.hosts.map(function (h, i) {
+    return '<button class="host-delete" data-delhost="' + i + '">删除主机</button>';
   }).join('');
   var nodes = el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
-    if (node.getAttribute && node.getAttribute('data-host') != null) {
+    if (node.getAttribute && node.getAttribute('data-delhost') != null) {
+      node.onclick = function () { deleteHost(+node.getAttribute('data-delhost')); };
+    } else if (node.getAttribute && node.getAttribute('data-host') != null) {
       node.onclick = function () {
         var h = state.hosts[+node.getAttribute('data-host')];
         if (!h) return;
@@ -528,7 +547,7 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '主机卡片确认键连接，红键按两次删除；下方添加主机，端口默认 8096。'
+    ? '主机卡片确认键连接，下方「删除主机」按钮删除；再下方添加主机，端口默认 8096。'
     : mode === 'accounts'
     ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
@@ -2382,6 +2401,7 @@ function focusLogin(idx) {
   els.forEach(function (el, i) {
     var base = (el.id === 'login-btn' || el.id === 'connect-btn') ? 'primary' :
       (el.getAttribute && el.getAttribute('data-host') != null) ? 'host-card' :
+      (el.getAttribute && el.getAttribute('data-delhost') != null) ? 'host-delete' :
       (el.getAttribute && (el.getAttribute('data-row') != null ||
         el.getAttribute('data-changehost') != null)) ? 'user-card' : '';
     el.className = base + (i === loginFocus ? ' focused' : '');
@@ -2436,20 +2456,7 @@ function onKey(e) {
     var row = rowIdx != null ? state.accountRows[+rowIdx] : null;
     if ((code === 403 || key === 'ColorF0Red') && state.loginMode === 'host' &&
         focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
-      var hostIndex = +focused.getAttribute('data-host');
-      if (state.deleteHostArmed === hostIndex) {
-        var removed = state.hosts.splice(hostIndex, 1)[0];
-        state.deleteHostArmed = -1;
-        save('hosts', JSON.stringify(state.hosts));
-        state.accounts = state.accounts.filter(function (a) { return a.server !== removed.server; });
-        saveAccounts();
-        renderHostCards();
-        focusLogin(0);
-        setLoginStatus('已删除主机 ' + serverDisplay(removed.server));
-      } else {
-        state.deleteHostArmed = hostIndex;
-        setLoginStatus('再按一次红键删除该主机（其保存账号一并删除）');
-      }
+      deleteHost(+focused.getAttribute('data-host'));
       e.preventDefault(); return;
     }
     if (isBack) {
@@ -2466,12 +2473,29 @@ function onKey(e) {
       var next = loginFocus;
       if (state.loginMode === 'credential') {
         next = loginFocus + (dir === 'down' || dir === 'right' ? 1 : -1);
+      } else if (state.loginMode === 'host' && cards > 0) {
+        // Rows: host cards, their delete buttons, then IP/port/connect.
+        if (dir === 'right' || dir === 'left') {
+          var rowStart = loginFocus < cards ? 0 : loginFocus < cards * 2 ? cards : -1;
+          if (rowStart >= 0) {
+            var col = loginFocus - rowStart;
+            if (dir === 'right' && col < cards - 1) next = loginFocus + 1;
+            if (dir === 'left' && col > 0) next = loginFocus - 1;
+          }
+        } else if (dir === 'down') {
+          if (loginFocus < cards) next = loginFocus + cards;
+          else next = Math.min(els.length - 1, loginFocus < cards * 2 ? cards * 2 : loginFocus + 1);
+        } else { // up
+          if (loginFocus < cards) next = loginFocus;
+          else if (loginFocus < cards * 2) next = loginFocus - cards;
+          else if (loginFocus === cards * 2) next = cards * 2 - 1;
+          else next = loginFocus - 1;
+        }
       } else if (dir === 'right' || dir === 'left') {
-        // Left/right only moves within a card row.
         if (loginFocus < cards) {
-          var col = loginFocus % 3;
-          if (dir === 'right' && col < 2 && loginFocus + 1 < cards) next = loginFocus + 1;
-          if (dir === 'left' && col > 0) next = loginFocus - 1;
+          var col2 = loginFocus % 3;
+          if (dir === 'right' && col2 < 2 && loginFocus + 1 < cards) next = loginFocus + 1;
+          if (dir === 'left' && col2 > 0) next = loginFocus - 1;
         }
       } else if (dir === 'down') {
         if (loginFocus < cards) next = loginFocus + 3 < cards ? loginFocus + 3 : cards;
@@ -2482,6 +2506,10 @@ function onKey(e) {
         else next = loginFocus - 1;
       }
       focusLogin(next);
+      e.preventDefault();
+    }
+    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-delhost') != null) {
+      deleteHost(+focused.getAttribute('data-delhost'));
       e.preventDefault();
     }
     else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
