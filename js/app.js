@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.18
+/* Emby Tizen Lite 0.10.19
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.18';
+var VERSION = '0.10.19';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1733,6 +1733,12 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
       (item.Type !== 'Audio' && selAudio && !contains(COMPATIBLE_AUDIO, selAudio.Codec));
     if (source.TranscodingUrl && (needsTranscode || !source.SupportsDirectStream)) {
       url = withApiKey(joinUrl(source.TranscodingUrl));
+      // Ensure the transcode starts at the requested offset (audio-track
+      // switch / seek restart); some responses omit StartTimeTicks and
+      // playback then restarts from the beginning.
+      if (startTicks > 0 && url.indexOf('StartTimeTicks=') < 0) {
+        url += (url.indexOf('?') >= 0 ? '&' : '?') + 'StartTimeTicks=' + startTicks;
+      }
       method = 'Transcode';
     } else if (needsTranscode && item.Type !== 'Audio') {
       url = withApiKey(joinUrl('/Videos/' + item.Id + '/master.m3u8' +
