@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.9
+/* Emby Tizen Lite 0.10.10
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.9';
+var VERSION = '0.10.10';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -210,7 +210,7 @@ function deviceProfile(forceH264Transcode) {
         // HEVC encoding cannot run in real time, while HEVC sources still
         // stream-copy untouched when only audio/container needs fixing.
         Container: 'ts', Type: 'Video', Protocol: 'hls', Context: 'Streaming',
-        VideoCodec: forceH264Transcode ? 'h264' : 'h264,hevc', AudioCodec: 'eac3,ac3,aac',
+        VideoCodec: forceH264Transcode ? 'h264' : 'h264,hevc', AudioCodec: 'aac,ac3,eac3',
         MaxAudioChannels: '6', MinSegments: 1, SegmentLength: 6,
         BreakOnNonKeyFrames: true
       },
@@ -1619,7 +1619,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
   var isDV = sourceIsDolbyVision(state.detailSource);
   var body = {
     UserId: state.userId,
-    DeviceProfile: deviceProfile(isDV),
+    DeviceProfile: deviceProfile(false),
     StartTimeTicks: startTicks,
     EnableDirectPlay: !forced && !isDV,
     EnableDirectStream: !forced && !isDV,
@@ -1628,14 +1628,14 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
     AllowAudioStreamCopy: true,
     AutoOpenLiveStream: true,
     IsPlayback: true,
-    MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
+    MaxStreamingBitrate: state.settings.maxBitrate
   };
   if (state.audioIndex != null) body.AudioStreamIndex = state.audioIndex;
   if (state.subtitleIndex != null) body.SubtitleStreamIndex = state.subtitleIndex;
   if (state.detailSource && state.detailSource.Id) body.MediaSourceId = state.detailSource.Id;
 
   showView('player');
-  $('player-status').textContent = isDV ? '杜比视界：三星电视不支持，服务器转码为 H.264 后播放…' :
+  $('player-status').textContent = isDV ? '杜比视界：视频直通 HDR10 层，服务器转码音频后播放…' :
     forceTranscodeRetry ? '直连失败，正在改用服务器转码重试…' : '正在协商播放方式…';
   $('subtitle').textContent = '';
   api('POST', '/Items/' + item.Id + '/PlaybackInfo', body, function (err, data) {
@@ -1663,7 +1663,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
         '?MediaSourceId=' + encodeURIComponent(source.Id) +
         '&DeviceId=' + encodeURIComponent(state.deviceId) +
         '&PlaySessionId=' + encodeURIComponent(playSessionId) +
-        '&VideoCodec=' + (isDV ? 'h264' : 'hevc,h264') + '&AudioCodec=aac&MaxAudioChannels=6' +
+        '&VideoCodec=' + 'hevc,h264' + '&AudioCodec=aac&MaxAudioChannels=6' +
         '&MaxStreamingBitrate=' + Math.min(state.settings.maxBitrate, 16000000) +
         '&StartTimeTicks=' + startTicks +
         (state.audioIndex != null ? '&AudioStreamIndex=' + state.audioIndex : '') +
@@ -1694,7 +1694,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
           '?MediaSourceId=' + encodeURIComponent(source.Id) +
           '&DeviceId=' + encodeURIComponent(state.deviceId) +
           '&PlaySessionId=' + encodeURIComponent(playSessionId) +
-          '&VideoCodec=' + (isDV ? 'h264' : 'hevc,h264') + '&AudioCodec=aac&MaxAudioChannels=6' +
+          '&VideoCodec=' + 'hevc,h264' + '&AudioCodec=aac&MaxAudioChannels=6' +
           '&MaxStreamingBitrate=' + Math.min(state.settings.maxBitrate, 16000000) +
           '&StartTimeTicks=' + startTicks +
           (state.audioIndex != null ? '&AudioStreamIndex=' + state.audioIndex : '') +
@@ -1748,7 +1748,7 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
         DeviceProfile: deviceProfile(), StartTimeTicks: startTicks,
         EnableDirectPlay: !forced, EnableDirectStream: !forced,
         EnableTranscoding: state.playMode !== 'direct' || forced,
-        MaxStreamingBitrate: isDV ? Math.min(state.settings.maxBitrate, 16000000) : state.settings.maxBitrate
+        MaxStreamingBitrate: state.settings.maxBitrate
       }, function (err2, openedData) {
         if (err2) { playbackFail('打开直播流失败：' + err2.message); return; }
         var opened = (openedData && openedData.MediaSource) || openedData;
