@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.15
+/* Emby Tizen Lite 0.10.16
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.15';
+var VERSION = '0.10.16';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -393,6 +393,54 @@ function deleteHost(hostIndex) {
     setLoginStatus('再按一次确认删除该主机（其保存账号一并删除）');
   }
 }
+
+var hostMenu = null;
+function openHostMenu(hostIndex) {
+  var h = state.hosts[hostIndex];
+  if (!h) return;
+  hostMenu = { index: hostIndex, sel: 0, armed: false };
+  renderHostMenu();
+}
+function renderHostMenu() {
+  var el = $('host-menu');
+  if (!hostMenu) { el.className = 'hidden'; el.innerHTML = ''; return; }
+  var h = state.hosts[hostMenu.index];
+  var items = ['连接', hostMenu.armed ? '确认删除？' : '删除', '修改'];
+  el.className = '';
+  el.innerHTML = '<div class="track-title">' + esc(h.name || 'Emby 主机') +
+    ' <span class="muted small">' + esc(serverDisplay(h.server)) + '</span></div>' +
+    items.map(function (label, i) {
+      return '<div class="track-item' + (i === hostMenu.sel ? ' focused' : '') + '">' +
+        esc(label) + '</div>';
+    }).join('') +
+    '<div class="track-hint">↑/↓ 选择　确认执行　返回关闭</div>';
+}
+function closeHostMenu() { hostMenu = null; renderHostMenu(); }
+function applyHostMenu() {
+  if (!hostMenu) return;
+  var h = state.hosts[hostMenu.index];
+  if (!h) { closeHostMenu(); return; }
+  var disp = serverDisplay(h.server);
+  var m = disp.match(/^([^:\/]+):(\d+)$/);
+  if (hostMenu.sel === 0) {
+    closeHostMenu();
+    $('server').value = m ? m[1] : disp;
+    $('port').value = m ? m[2] : '8096';
+    connectHost();
+  } else if (hostMenu.sel === 1) {
+    if (!hostMenu.armed) { hostMenu.armed = true; renderHostMenu(); return; }
+    var idx = hostMenu.index;
+    closeHostMenu();
+    state.deleteHostArmed = idx;
+    deleteHost(idx);
+  } else {
+    closeHostMenu();
+    $('server').value = m ? m[1] : disp;
+    $('port').value = m ? m[2] : '8096';
+    setLoginStatus('修改 IP/端口后按「连接主机」，保存后覆盖该主机');
+    focusLogin(state.hosts.length);
+  }
+}
 function renderHostCards() {
   var el = $('host-list');
   if (!el) return;
@@ -400,23 +448,12 @@ function renderHostCards() {
     return '<div class="host-col"><button class="host-card" data-host="' + i + '">' +
       '<span class="host-icon">▣</span>' +
       '<span class="card-name">' + esc(h.name || 'Emby 主机') + '</span>' +
-      '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button>' +
-      '<button class="host-delete" data-delhost="' + i + '">删除主机</button></div>';
+      '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button></div>';
   }).join('');
   var nodes = el.querySelectorAll ? el.querySelectorAll('button') : el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
-    if (node.getAttribute && node.getAttribute('data-delhost') != null) {
-      node.onclick = function () { deleteHost(+node.getAttribute('data-delhost')); };
-    } else if (node.getAttribute && node.getAttribute('data-host') != null) {
-      node.onclick = function () {
-        var h = state.hosts[+node.getAttribute('data-host')];
-        if (!h) return;
-        var disp = serverDisplay(h.server);
-        var m = disp.match(/^([^:\/]+):(\d+)$/);
-        $('server').value = m ? m[1] : disp;
-        $('port').value = m ? m[2] : '8096';
-        connectHost();
-      };
+    if (node.getAttribute && node.getAttribute('data-host') != null) {
+      node.onclick = function () { openHostMenu(+node.getAttribute('data-host')); };
     }
   })(nodes[i]);
 }
@@ -546,7 +583,7 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '主机卡片确认键连接，下方「删除主机」按钮删除；再下方添加主机，端口默认 8096。'
+    ? '主机卡片确认键打开菜单（连接/删除/修改）；下方添加主机，端口默认 8096。'
     : mode === 'accounts'
     ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
@@ -2436,12 +2473,7 @@ function loginElements() {
     var hl = $('host-list');
     if (hl && hl.querySelectorAll) {
       var cards = hl.querySelectorAll('button');
-      var dels = [];
-      for (var hi = 0; hi < cards.length; hi++) {
-        if (cards[hi].getAttribute && cards[hi].getAttribute('data-delhost') != null) dels.push(cards[hi]);
-        else hostEls.push(cards[hi]);
-      }
-      hostEls = hostEls.concat(dels);
+      for (var hi = 0; hi < cards.length; hi++) hostEls.push(cards[hi]);
     }
     return hostEls.concat([$('server'), $('port'), $('connect-btn')]);
   }
@@ -2519,6 +2551,13 @@ function onKey(e) {
   }
 
   if (state.view === 'login') {
+    if (hostMenu) {
+      if (isBack) closeHostMenu();
+      else if (code === 38) { hostMenu.sel = Math.max(0, hostMenu.sel - 1); hostMenu.armed = false; renderHostMenu(); }
+      else if (code === 40) { hostMenu.sel = Math.min(2, hostMenu.sel + 1); hostMenu.armed = false; renderHostMenu(); }
+      else if (isEnter) applyHostMenu();
+      e.preventDefault(); return;
+    }
     var els = loginElements();
     var focused = els[loginFocus];
     var rowIdx = focused && focused.getAttribute ? focused.getAttribute('data-row') : null;
@@ -2543,21 +2582,19 @@ function onKey(e) {
       if (state.loginMode === 'credential') {
         next = loginFocus + (dir === 'down' || dir === 'right' ? 1 : -1);
       } else if (state.loginMode === 'host' && cards > 0) {
-        // Rows: host cards, their delete buttons, then IP/port/connect.
+        // Rows: host cards, then IP/port/connect below.
         if (dir === 'right' || dir === 'left') {
-          var rowStart = loginFocus < cards ? 0 : loginFocus < cards * 2 ? cards : -1;
-          if (rowStart >= 0) {
-            var col = loginFocus - rowStart;
-            if (dir === 'right' && col < cards - 1) next = loginFocus + 1;
+          if (loginFocus < cards) {
+            var col = loginFocus % 3;
+            if (dir === 'right' && col < 2 && loginFocus + 1 < cards) next = loginFocus + 1;
             if (dir === 'left' && col > 0) next = loginFocus - 1;
           }
         } else if (dir === 'down') {
-          if (loginFocus < cards) next = loginFocus + cards;
-          else next = Math.min(els.length - 1, loginFocus < cards * 2 ? cards * 2 : loginFocus + 1);
+          if (loginFocus < cards) next = loginFocus + 3 < cards ? loginFocus + 3 : cards;
+          else next = Math.min(els.length - 1, loginFocus + 1);
         } else { // up
-          if (loginFocus < cards) next = loginFocus;
-          else if (loginFocus < cards * 2) next = loginFocus - cards;
-          else if (loginFocus === cards * 2) next = cards * 2 - 1;
+          if (loginFocus < cards) next = loginFocus - 3 >= 0 ? loginFocus - 3 : loginFocus;
+          else if (loginFocus === cards) next = Math.max(0, cards - 1);
           else next = loginFocus - 1;
         }
       } else if (dir === 'right' || dir === 'left') {
@@ -2577,19 +2614,8 @@ function onKey(e) {
       focusLogin(next);
       e.preventDefault();
     }
-    else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-delhost') != null) {
-      deleteHost(+focused.getAttribute('data-delhost'));
-      e.preventDefault();
-    }
     else if (isEnter && focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
-      var host = state.hosts[+focused.getAttribute('data-host')];
-      if (host) {
-        var hd = serverDisplay(host.server);
-        var hm = hd.match(/^([^:\/]+):(\d+)$/);
-        $('server').value = hm ? hm[1] : hd;
-        $('port').value = hm ? hm[2] : '8096';
-        connectHost();
-      }
+      openHostMenu(+focused.getAttribute('data-host'));
       e.preventDefault();
     }
     else if (isEnter && focused === $('connect-btn')) { connectHost(); e.preventDefault(); }

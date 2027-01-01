@@ -156,3 +156,5 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .track-item { font-size:29px; padding:14px 18px; border:3px solid transparent; border-radius:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .track-item.focused { border-color:#52b54b; background:#15273c; }
 .track-hint { color:#8fa4ba; font-size:22px; margin-top:16px; }
+#host-menu { position:absolute; left:50%; top:300px; width:640px; margin-left:-320px; background:rgba(8,15,24,.97); border:2px solid #2b425c; border-radius:20px; padding:30px 36px; z-index:40; }
+#host-menu.hidden { display:none; }
