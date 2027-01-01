@@ -150,3 +150,9 @@ button.primary { background:#52b54b; color:#071108; font-weight:bold; }
 .host-delete.focused { border-color:#e5534b; box-shadow:0 0 0 4px rgba(229,83,75,.25); }
 .host-col { display:flex; flex-direction:column; gap:10px; }
 .host-col .host-card { flex:1; }
+#track-menu { position:absolute; right:70px; top:150px; width:640px; background:rgba(8,15,24,.96); border:2px solid #2b425c; border-radius:20px; padding:30px 36px; z-index:40; }
+#track-menu.hidden { display:none; }
+.track-title { font-size:36px; font-weight:bold; margin-bottom:18px; }
+.track-item { font-size:29px; padding:14px 18px; border:3px solid transparent; border-radius:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.track-item.focused { border-color:#52b54b; background:#15273c; }
+.track-hint { color:#8fa4ba; font-size:22px; margin-top:16px; }

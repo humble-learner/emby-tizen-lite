@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.14
+/* Emby Tizen Lite 0.10.15
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.14';
+var VERSION = '0.10.15';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -2307,6 +2307,71 @@ function handleSocketMessage(msg) {
     }
   }
 }
+
+var trackMenu = null;
+function openTrackMenu(type) {
+  if (!state.playing || !state.playing.source) return;
+  var streams = streamsOf(state.playing.source, type);
+  var options = streams.map(function (st) {
+    return { index: st.Index, label: streamLabel(st) };
+  });
+  if (type === 'subtitle') options.unshift({ index: -1, label: '关闭字幕' });
+  if (!options.length) {
+    $('player-status').textContent = type === 'audio' ? '没有可选音轨' : '没有可选字幕';
+    showOsd(); return;
+  }
+  var current = type === 'audio' ? state.audioIndex : state.subtitleIndex;
+  var sel = 0;
+  options.forEach(function (o, i) { if (o.index === current) sel = i; });
+  trackMenu = { type: type, options: options, sel: sel };
+  renderTrackMenu();
+}
+function renderTrackMenu() {
+  var el = $('track-menu');
+  if (!trackMenu) { el.className = 'hidden'; el.innerHTML = ''; return; }
+  el.className = '';
+  el.innerHTML = '<div class="track-title">' +
+    (trackMenu.type === 'audio' ? '音轨 / 语言' : '字幕') + '</div>' +
+    trackMenu.options.map(function (o, i) {
+      var cur = o.index === (trackMenu.type === 'audio' ? state.audioIndex : state.subtitleIndex);
+      return '<div class="track-item' + (i === trackMenu.sel ? ' focused' : '') + '">' +
+        (cur ? '● ' : '○ ') + esc(o.label) + '</div>';
+    }).join('') +
+    '<div class="track-hint">↑/↓ 选择　确认切换　返回关闭</div>';
+}
+function closeTrackMenu() { trackMenu = null; renderTrackMenu(); }
+function applyTrackMenu() {
+  if (!trackMenu || !state.playing) return;
+  var type = trackMenu.type;
+  var chosen = trackMenu.options[trackMenu.sel].index;
+  closeTrackMenu();
+  if (type === 'subtitle') {
+    state.subtitleIndex = chosen;
+    // Text subtitles switch instantly without restarting the stream.
+    loadSubtitle(state.playing.item, state.playing.source,
+      state.playing.method === 'Transcode' ? (state.playing.startTicks || 0) : 0);
+    $('player-status').textContent = chosen < 0 ? '字幕已关闭' : '字幕已切换';
+    showOsd();
+    return;
+  }
+  if (chosen === state.audioIndex) return;
+  state.audioIndex = chosen;
+  var item = state.playing.item;
+  var posTicks = Math.floor(state.playing.positionMs * 10000);
+  var wasTranscode = state.playing.method === 'Transcode';
+  var oldSession = state.playing.playSessionId;
+  $('player-status').textContent = '正在切换音轨…';
+  stopPlayerEngine();
+  if (wasTranscode && oldSession) {
+    api('DELETE', '/Videos/ActiveEncodings?DeviceId=' +
+      encodeURIComponent(state.deviceId) + '&PlaySessionId=' +
+      encodeURIComponent(oldSession), null, function () {
+        setTimeout(function () { startPlayback(item, true, true, posTicks); }, 400);
+      });
+  } else {
+    startPlayback(item, true, wasTranscode, posTicks);
+  }
+}
 function cyclePlaybackTrack(type) {
   if (!state.playing) return;
   var item = state.playing.item;
@@ -2583,6 +2648,13 @@ function onKey(e) {
     return;
   }
   if (state.view === 'player') {
+    if (trackMenu) {
+      if (isBack) closeTrackMenu();
+      else if (code === 38) { trackMenu.sel = Math.max(0, trackMenu.sel - 1); renderTrackMenu(); }
+      else if (code === 40) { trackMenu.sel = Math.min(trackMenu.options.length - 1, trackMenu.sel + 1); renderTrackMenu(); }
+      else if (isEnter) applyTrackMenu();
+      e.preventDefault(); return;
+    }
     if (isBack && state.nextTimer) {
       clearTimeout(state.nextTimer); state.nextTimer = null;
       $('player-status').textContent = '';
@@ -2596,8 +2668,8 @@ function onKey(e) {
     else if (isEnter || code === 415 || code === 19 || code === 10252 || key === ' ') { togglePause(); e.preventDefault(); }
     else if (code === 37 || code === 412) { seekBy(-30000); e.preventDefault(); }
     else if (code === 39 || code === 417) { seekBy(30000); e.preventDefault(); }
-    else if (code === 38) { cyclePlaybackTrack('audio'); e.preventDefault(); }
-    else if (code === 40) { cyclePlaybackTrack('subtitle'); e.preventDefault(); }
+    else if (code === 38) { openTrackMenu('audio'); e.preventDefault(); }
+    else if (code === 40) { openTrackMenu('subtitle'); e.preventDefault(); }
     else if (code === 427 || code === 33) { playNextInQueue(1); e.preventDefault(); }
     else if (code === 428 || code === 34) { playNextInQueue(-1); e.preventDefault(); }
     else if (code === 404 || key === 'g' || key === 'G') { skipIntro(); e.preventDefault(); }
