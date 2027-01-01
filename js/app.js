@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.11
+/* Emby Tizen Lite 0.10.12
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.11';
+var VERSION = '0.10.12';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -528,7 +528,7 @@ function setLoginMode(mode) {
     'Emby <span>Tizen Lite</span>';
   var hint = $('login-hint');
   if (hint) hint.textContent = mode === 'host'
-    ? '主机卡片确认键连接，红键删除（至少保留一个）；下方添加主机，端口默认 8096。'
+    ? '主机卡片确认键连接，红键按两次删除；下方添加主机，端口默认 8096。'
     : mode === 'accounts'
     ? '遥控器：方向键移动，确认键进入账号，返回键回上一级。'
     : '密码只用于登录，不保存；只保存主机地址和登录令牌。返回键回账号列表。';
@@ -2437,9 +2437,7 @@ function onKey(e) {
     if ((code === 403 || key === 'ColorF0Red') && state.loginMode === 'host' &&
         focused && focused.getAttribute && focused.getAttribute('data-host') != null) {
       var hostIndex = +focused.getAttribute('data-host');
-      if (state.hosts.length <= 1) {
-        setLoginStatus('至少保留一个主机，不能删除最后一个');
-      } else if (state.deleteHostArmed === hostIndex) {
+      if (state.deleteHostArmed === hostIndex) {
         var removed = state.hosts.splice(hostIndex, 1)[0];
         state.deleteHostArmed = -1;
         save('hosts', JSON.stringify(state.hosts));
