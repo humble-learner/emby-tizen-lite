@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.19
+/* Emby Tizen Lite 0.10.20
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.19';
+var VERSION = '0.10.20';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1707,7 +1707,12 @@ function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
     MaxStreamingBitrate: state.settings.maxBitrate
   };
   if (state.audioIndex != null) body.AudioStreamIndex = state.audioIndex;
-  if (state.subtitleIndex != null) body.SubtitleStreamIndex = state.subtitleIndex;
+  // Only tell the server about image subtitles (burn-in). Text subtitles
+  // are rendered client-side; sending their index makes Emby burn them
+  // in with a full video transcode that also drops the input seek, so
+  // audio switches/seeks restart from the beginning very slowly.
+  var selSub = state.detailSource ? findStream(state.detailSource, 'subtitle', state.subtitleIndex) : null;
+  if (selSub && contains(IMAGE_SUBTITLES, selSub.Codec)) body.SubtitleStreamIndex = state.subtitleIndex;
   if (state.detailSource && state.detailSource.Id) body.MediaSourceId = state.detailSource.Id;
 
   showView('player');
