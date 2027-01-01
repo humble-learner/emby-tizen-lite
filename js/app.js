@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.13
+/* Emby Tizen Lite 0.10.14
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.13';
+var VERSION = '0.10.14';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -397,14 +397,13 @@ function renderHostCards() {
   var el = $('host-list');
   if (!el) return;
   el.innerHTML = state.hosts.map(function (h, i) {
-    return '<button class="host-card" data-host="' + i + '">' +
+    return '<div class="host-col"><button class="host-card" data-host="' + i + '">' +
       '<span class="host-icon">▣</span>' +
       '<span class="card-name">' + esc(h.name || 'Emby 主机') + '</span>' +
-      '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button>';
-  }).join('') + state.hosts.map(function (h, i) {
-    return '<button class="host-delete" data-delhost="' + i + '">删除主机</button>';
+      '<span class="muted small">' + esc(serverDisplay(h.server)) + '</span></button>' +
+      '<button class="host-delete" data-delhost="' + i + '">删除主机</button></div>';
   }).join('');
-  var nodes = el.children;
+  var nodes = el.querySelectorAll ? el.querySelectorAll('button') : el.children;
   for (var i = 0; i < nodes.length; i++) (function (node) {
     if (node.getAttribute && node.getAttribute('data-delhost') != null) {
       node.onclick = function () { deleteHost(+node.getAttribute('data-delhost')); };
@@ -2372,7 +2371,12 @@ function loginElements() {
     var hl = $('host-list');
     if (hl && hl.querySelectorAll) {
       var cards = hl.querySelectorAll('button');
-      for (var hi = 0; hi < cards.length; hi++) hostEls.push(cards[hi]);
+      var dels = [];
+      for (var hi = 0; hi < cards.length; hi++) {
+        if (cards[hi].getAttribute && cards[hi].getAttribute('data-delhost') != null) dels.push(cards[hi]);
+        else hostEls.push(cards[hi]);
+      }
+      hostEls = hostEls.concat(dels);
     }
     return hostEls.concat([$('server'), $('port'), $('connect-btn')]);
   }
