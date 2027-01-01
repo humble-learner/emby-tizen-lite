@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.10
+/* Emby Tizen Lite 0.10.11
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.10';
+var VERSION = '0.10.11';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1614,7 +1614,7 @@ function sourceIsDolbyVision(source) {
 function startPlayback(item, fromStart, forceTranscodeRetry, overrideTicks) {
   var startTicks = overrideTicks || 0;
   if (!overrideTicks && !fromStart && item.UserData && item.UserData.PlaybackPositionTicks) startTicks = item.UserData.PlaybackPositionTicks;
-  if (forceTranscodeRetry && state.playing) startTicks = Math.floor(state.playing.positionMs * 10000);
+  if (forceTranscodeRetry && state.playing && !overrideTicks) startTicks = Math.floor(state.playing.positionMs * 10000);
   var forced = forceTranscodeRetry || state.playMode === 'transcode';
   var isDV = sourceIsDolbyVision(state.detailSource);
   var body = {
@@ -1938,8 +1938,21 @@ function seekBy(deltaMs) {
     // restarting the stream at the new offset.
     var item = state.playing.item;
     var wasTranscode = state.playing.method === 'Transcode';
+    var oldSession = state.playing.playSessionId;
     stopPlayerEngine();
-    startPlayback(item, false, wasTranscode, Math.floor(target * 10000));
+    if (wasTranscode && oldSession) {
+      // Kill the old ffmpeg first; a second transcode on this server
+      // while the first still runs makes PlaybackInfo return 500.
+      api('DELETE', '/Videos/ActiveEncodings?DeviceId=' +
+        encodeURIComponent(state.deviceId) + '&PlaySessionId=' +
+        encodeURIComponent(oldSession), null, function () {
+          setTimeout(function () {
+            startPlayback(item, false, wasTranscode, Math.floor(target * 10000));
+          }, 400);
+        });
+    } else {
+      startPlayback(item, false, wasTranscode, Math.floor(target * 10000));
+    }
     return;
   }
   try {
