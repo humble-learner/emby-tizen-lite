@@ -1,4 +1,4 @@
-/* Emby Tizen Lite 0.10.20
+/* Emby Tizen Lite 0.10.21
  * Design goal: do not claim codecs Samsung TVs cannot decode.
  * MKV is a container, not a codec. Compatible MKV direct-streams through
  * AVPlay; DTS/TrueHD/PGS etc. are deliberately absent from the device
@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 
-var VERSION = '0.10.20';
+var VERSION = '0.10.21';
 var COMPATIBLE_AUDIO = ['eac3','ac3','aac','mp3','opus','vorbis','flac','alac','wma','wmav2','wmav1','mp2','pcm_s16le','pcm_s24le','pcm_s16be','adpcm_ima_wav','adpcm_ms','cook'];
 var TEXT_SUBTITLES = ['srt','subrip','ass','ssa','vtt','webvtt','mov_text','text','ttxt','smi','sami','sub','microdvd'];
 var IMAGE_SUBTITLES = ['pgssub','pgs','dvdsub','vobsub','dvb_subtitle','xsub','hdmv_pgs_subtitle'];
@@ -1926,9 +1926,12 @@ function openPlayer(url, startMs, method) {
           if (dur > 0 && state.playing) state.playing.durationMs = dur;
         } catch (e) {}
         webapis.avplay.play();
-        // Direct streams seek locally. HLS transcodes already start at the
-        // requested offset via StartTimeTicks, so only seek direct play.
-        if (startMs > 3000 && method !== 'Transcode') {
+        // Seek locally for every method: Emby's HLS playlist starts at
+        // segment 0 regardless of StartTimeTicks (ffmpeg gets no -ss),
+        // so without this, audio switches/seeks restart from 0. AVPlay
+        // seeking in the HLS timeline makes the server start ffmpeg at
+        // the requested segment.
+        if (startMs > 3000) {
           try { webapis.avplay.seekTo(Math.floor(startMs)); } catch (e) {}
         }
       }, function (e) { onPlayerError('AVPlay 准备失败：' + e); });
@@ -1946,7 +1949,7 @@ function openPlayer(url, startMs, method) {
     v.onerror = function () { onPlayerError('HTML5 播放器无法解码此流'); };
     v.oncanplay = function () {
       $('player-status').textContent = '';
-      if (startMs > 3000 && method !== 'Transcode') v.currentTime = startMs / 1000;
+      if (startMs > 3000) v.currentTime = startMs / 1000;
       v.play();
     };
   }
